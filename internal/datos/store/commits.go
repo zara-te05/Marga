@@ -146,6 +146,7 @@ func (s *Store) ListarCommits(ctx context.Context, repoID int64, ref string, lim
 		return h, err
 	}
 	h.Head = head
+	motor := s.motorDe(ctx, repoID)
 	rows, err := s.DB.QueryContext(ctx, `
 		WITH RECURSIVE hist AS (
 		    SELECT c.hash_id, c.padre_hash, 1 AS prof FROM commit c WHERE c.hash_id = $1
@@ -188,10 +189,20 @@ func (s *Store) ListarCommits(ctx context.Context, repoID int64, ref string, lim
 			}
 		}
 		c.Entornos = splitNoVacio(entornos)
-		c.NivelRiesgo = riesgo.Nivel(riesgo.Analizar(up, down))
+		c.NivelRiesgo = riesgo.Nivel(riesgo.AnalizarMotor(motor, up, down))
 		h.Commits = append(h.Commits, c)
 	}
 	return h, rows.Err()
+}
+
+// motorDe: el motor del repositorio ("postgresql" si no se puede leer), para
+// analizar el riesgo de sus migraciones con las reglas de ese motor.
+func (s *Store) motorDe(ctx context.Context, repoID int64) string {
+	var m string
+	if err := s.DB.QueryRowContext(ctx, `SELECT motor FROM repositorio WHERE repositorio_id = $1`, repoID).Scan(&m); err != nil {
+		return "postgresql"
+	}
+	return m
 }
 
 func splitNoVacio(s string) []string {
@@ -223,7 +234,7 @@ func (s *Store) ObtenerCommit(ctx context.Context, repoID int64, ref string) (Co
 		return c, err
 	}
 	c.Entornos = splitNoVacio(entornos)
-	if c.Riesgo = riesgo.Analizar(c.SQLUp, c.SQLDown); c.Riesgo == nil {
+	if c.Riesgo = riesgo.AnalizarMotor(s.motorDe(ctx, repoID), c.SQLUp, c.SQLDown); c.Riesgo == nil {
 		c.Riesgo = []riesgo.Hallazgo{}
 	}
 	c.NivelRiesgo = riesgo.Nivel(c.Riesgo)

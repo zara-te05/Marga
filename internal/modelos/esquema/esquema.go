@@ -27,12 +27,23 @@ type Indice struct {
 	Restriccion bool `json:"restriccion,omitempty"`
 }
 
+// Clave identifica el índice dentro de su tabla: su nombre o, si no tiene (una
+// restricción UNIQUE a la que SQL Server le inventó el nombre), su definición.
+func (i Indice) Clave() string {
+	if i.Nombre != "" {
+		return i.Nombre
+	}
+	return "~" + i.Definicion
+}
+
 type LlaveForanea struct {
 	Nombre      string   `json:"nombre"`
 	Columnas    []string `json:"columnas"`
 	Tabla       string   `json:"tabla"`
 	RefColumnas []string `json:"ref_columnas"`
 	AlBorrar    string   `json:"al_borrar,omitempty"`
+	// AlActualizar: ON UPDATE (lo usa MySQL; PostgreSQL lo deja vacío).
+	AlActualizar string `json:"al_actualizar,omitempty"`
 }
 
 type Tabla struct {
@@ -49,6 +60,23 @@ type Tabla struct {
 type Check struct {
 	Nombre     string `json:"nombre"`
 	Definicion string `json:"definicion"` // "CHECK ((total >= (0)::numeric))", como lo da pg_get_constraintdef
+}
+
+// Clave identifica el CHECK dentro de su tabla: su nombre o, si no tiene (SQL
+// Server le inventó uno distinto en cada base), su definición.
+func (c Check) Clave() string {
+	if c.Nombre != "" {
+		return c.Nombre
+	}
+	return "~" + c.Definicion
+}
+
+// etiqueta: el nombre para mostrar ("sin nombre" si no tiene).
+func etiqueta(nombre string) string {
+	if nombre == "" {
+		return "(sin nombre)"
+	}
+	return nombre
 }
 
 // VersionActual es la versión del formato JSON del esquema.
@@ -150,7 +178,7 @@ func compararTabla(a, d Tabla) []string {
 	}
 
 	fkClave := func(f LlaveForanea) string {
-		return strings.Join(f.Columnas, ",") + "→" + f.Tabla + "(" + strings.Join(f.RefColumnas, ",") + ") " + f.AlBorrar
+		return strings.Join(f.Columnas, ",") + "→" + f.Tabla + "(" + strings.Join(f.RefColumnas, ",") + ") " + f.AlBorrar + " " + f.AlActualizar
 	}
 	fkA, fkD := map[string]LlaveForanea{}, map[string]LlaveForanea{}
 	for _, f := range a.FKs {
@@ -175,13 +203,15 @@ func compararTabla(a, d Tabla) []string {
 
 	idxA := map[string]string{}
 	for _, i := range a.Indices {
-		idxA[i.Nombre] = i.Definicion
+		idxA[i.Clave()] = i.Definicion
 	}
 	idxD := map[string]bool{}
 	for _, i := range d.Indices {
-		idxD[i.Nombre] = true
-		def, ok := idxA[i.Nombre]
+		idxD[i.Clave()] = true
+		def, ok := idxA[i.Clave()]
 		switch {
+		case !ok && i.Nombre == "":
+			out = append(out, fmt.Sprintf("+ %s en %s", i.Definicion, t))
 		case !ok:
 			out = append(out, fmt.Sprintf("+ índice %s en %s", i.Nombre, t))
 		case def != i.Definicion:
@@ -189,29 +219,37 @@ func compararTabla(a, d Tabla) []string {
 		}
 	}
 	for _, i := range a.Indices {
-		if !idxD[i.Nombre] {
-			out = append(out, fmt.Sprintf("- índice %s en %s", i.Nombre, t))
+		if !idxD[i.Clave()] {
+			if i.Nombre == "" {
+				out = append(out, fmt.Sprintf("- %s en %s", i.Definicion, t))
+			} else {
+				out = append(out, fmt.Sprintf("- índice %s en %s", i.Nombre, t))
+			}
 		}
 	}
 
 	chkA := map[string]string{}
 	for _, c := range a.Checks {
-		chkA[c.Nombre] = c.Definicion
+		chkA[c.Clave()] = c.Definicion
 	}
 	chkD := map[string]bool{}
 	for _, c := range d.Checks {
-		chkD[c.Nombre] = true
-		def, ok := chkA[c.Nombre]
+		chkD[c.Clave()] = true
+		def, ok := chkA[c.Clave()]
 		switch {
 		case !ok:
-			out = append(out, fmt.Sprintf("+ check %s en %s: %s", c.Nombre, t, c.Definicion))
+			out = append(out, fmt.Sprintf("+ check %s en %s: %s", etiqueta(c.Nombre), t, c.Definicion))
 		case def != c.Definicion:
 			out = append(out, fmt.Sprintf("~ check %s en %s: %s → %s", c.Nombre, t, def, c.Definicion))
 		}
 	}
 	for _, c := range a.Checks {
-		if !chkD[c.Nombre] {
-			out = append(out, fmt.Sprintf("- check %s en %s", c.Nombre, t))
+		if !chkD[c.Clave()] {
+			if c.Nombre == "" {
+				out = append(out, fmt.Sprintf("- check %s en %s: %s", etiqueta(c.Nombre), t, c.Definicion))
+			} else {
+				out = append(out, fmt.Sprintf("- check %s en %s", c.Nombre, t))
+			}
 		}
 	}
 	return out

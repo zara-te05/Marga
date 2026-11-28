@@ -248,7 +248,7 @@ var upCmd = &cobra.Command{
 			return err
 		}
 		for _, mig := range pendientes {
-			mostrarRiesgo(c, mig.ID(), riesgo.Analizar(mig.Up, mig.Down), false)
+			mostrarRiesgo(c, mig.ID(), riesgo.AnalizarMotor(e.Motor, mig.Up, mig.Down), false)
 		}
 		protegido, err := verificarAprobaciones(c, p, nombre, e, pendientes)
 		if err != nil {
@@ -317,6 +317,10 @@ var upCmd = &cobra.Command{
 		if err != nil {
 			if hechas > 0 {
 				reportar(c, p, nombre, e, m, nil, nil)
+			}
+			if !m.DDLSeDeshace() {
+				return sugerencia.Nuevof("revisa con marga drift --env "+nombre+" qué quedó, deshazlo a mano, corrige el .up.sql y repite marga up --env "+nombre,
+					"se aplicaron %d de %d; la que falló pudo quedar a medias (%s no deshace CREATE, ALTER ni DROP)", hechas, len(pendientes), m.NombreMotor())
 			}
 			return sugerencia.Nuevof("corrige el .up.sql de la migración que falló (el error está arriba) y repite marga up --env "+nombre,
 				"se aplicaron %d de %d; la que falló se deshizo por completo", hechas, len(pendientes))

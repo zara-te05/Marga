@@ -4,6 +4,8 @@ package terminal
 // números, comentarios, nombres de función, operadores, puntuación y
 // paréntesis / corchetes / llaves (un color por nivel de anidación, para ver
 // qué cierra con qué). El cuerpo de las funciones ($$ … $$) se resalta igual.
+// También entiende T-SQL (SQL Server): sus palabras y tipos, las variables @x y
+// @@ROWCOUNT, y los nombres entre corchetes ([order], [dbo].[clientes]).
 
 import (
 	"strings"
@@ -29,14 +31,19 @@ var palabrasReservadas = conjunto(`
 	ROLLBACK ROW ROWS RULE SAVEPOINT SCHEMA SECURITY SELECT SEQUENCE SESSION SET SETOF SHOW
 	SIMILAR SOME STABLE START STATEMENT STRICT TABLE TABLESPACE TEMP TEMPORARY THEN TO TRIGGER
 	TRUE TRUNCATE TYPE UNBOUNDED UNION UNIQUE UNLOGGED UNTIL UPDATE USING VACUUM VALID VALIDATE
-	VALUE VALUES VARIADIC VIEW VOLATILE WHEN WHERE WHILE WINDOW WITH WITHOUT ZONE`)
+	VALUE VALUES VARIADIC VIEW VOLATILE WHEN WHERE WHILE WINDOW WITH WITHOUT ZONE
+	APPLY CATCH CLUSTERED COLUMNSTORE DATABASE ENCRYPTION EXEC GO GOTO IDENTITY_INSERT MERGE NOCHECK
+	NOCOUNT NONCLUSTERED ONLINE OUTPUT PERSISTED PIVOT PRINT PROC RAISERROR READONLY ROWGUIDCOL
+	SCHEMABINDING THROW TOP TRAN TRANSACTION TRY UNPIVOT USE WAITFOR XACT_ABORT`)
 
 var tiposDeDato = conjunto(`
 	BIGINT BIGSERIAL BIT BOOL BOOLEAN BOX BYTEA CHAR CHARACTER CIDR CITEXT DATE DATERANGE
 	DECIMAL DOUBLE FLOAT FLOAT4 FLOAT8 HSTORE INET INT INT2 INT4 INT8 INTEGER INTERVAL JSON JSONB
 	MONEY NUMERIC OID PRECISION REAL RECORD REGCLASS SERIAL SERIAL4 SERIAL8 SMALLINT SMALLSERIAL
 	TEXT TIME TIMESTAMP TIMESTAMPTZ TIMETZ TSQUERY TSVECTOR UUID VARCHAR VARYING VOID XML TRIGGER
-	ANYELEMENT ANYARRAY`)
+	ANYELEMENT ANYARRAY
+	BINARY DATETIME DATETIME2 DATETIMEOFFSET GEOGRAPHY GEOMETRY HIERARCHYID IMAGE NCHAR NTEXT
+	NVARCHAR ROWVERSION SMALLDATETIME SMALLMONEY SQL_VARIANT SYSNAME TINYINT UNIQUEIDENTIFIER VARBINARY`)
 
 func conjunto(s string) map[string]bool {
 	m := map[string]bool{}
@@ -217,6 +224,23 @@ func ResaltarSQL(sql string, e EstilosSQL) string {
 				b.WriteString(e.Texto.Render(w))
 			}
 			i = j
+		// Variable de T-SQL: @nombre o @@ROWCOUNT (en PostgreSQL @ es un operador: "@>" sigue siéndolo)
+		case c == '@' && i+1 < len(r) && (esInicioPalabra(r[i+1]) || r[i+1] == '@' && i+2 < len(r) && esInicioPalabra(r[i+2])):
+			j := i + 1
+			if r[j] == '@' {
+				j++
+			}
+			for j < len(r) && (esDePalabra(r[j]) || r[j] == '#' || r[j] == '@') {
+				j++
+			}
+			b.WriteString(e.Parametro.Render(string(r[i:j])))
+			i = j
+		// Nombre entre corchetes de T-SQL ([order], [dbo].[t]). Un [ después de un
+		// nombre o de un paréntesis es un subíndice de PostgreSQL (a[1], ARRAY[1,2]).
+		case c == '[' && (i == 0 || !(esDePalabra(r[i-1]) || r[i-1] == ')' || r[i-1] == ']')) && finCorchete(r, i) > 0:
+			j := finCorchete(r, i)
+			b.WriteString(e.Comillas.Render(string(r[i : j+1])))
+			i = j + 1
 		case c == '(' || c == '[' || c == '{':
 			b.WriteString(paren(true).Render(string(c)))
 			i++
@@ -245,6 +269,27 @@ func ResaltarSQL(sql string, e EstilosSQL) string {
 		}
 	}
 	return b.String()
+}
+
+// finCorchete: dónde cierra el nombre "[…]" que abre en i (con "]]" dentro), o -1
+// si no parece un nombre (vacío, con comas o sin cerrar en la misma línea).
+func finCorchete(r []rune, i int) int {
+	for j := i + 1; j < len(r); j++ {
+		switch r[j] {
+		case ']':
+			if j+1 < len(r) && r[j+1] == ']' {
+				j++
+				continue
+			}
+			if j == i+1 {
+				return -1
+			}
+			return j
+		case ',', '\n', '[':
+			return -1
+		}
+	}
+	return -1
 }
 
 func etiquetaDolarRunes(r []rune, i int) string {

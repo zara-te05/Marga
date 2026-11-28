@@ -158,7 +158,7 @@ func cargarEntorno(p *proyecto.Proyecto, locales []proyecto.Migracion, nombre st
 		d.donde = e.Base
 		if d.donde == "" {
 			if u, err := e.URLReal(); err == nil {
-				d.donde, _ = ramabd.BaseDeURL(u)
+				d.donde = baseDeCadena(u)
 			}
 		}
 		if e.RamaGit != "" {
@@ -292,8 +292,9 @@ func rangoEntorno(n string, e proyecto.Entorno) int {
 func (m *modeloUI) recargarLocales() {
 	m.locales, m.errLocal = m.p.Migraciones()
 	m.riesgos = map[string][]riesgo.Hallazgo{}
+	mot := motorProyecto(m.p)
 	for _, l := range m.locales {
-		m.riesgos[l.ID()] = riesgo.Analizar(l.Up, l.Down)
+		m.riesgos[l.ID()] = riesgo.AnalizarMotor(mot, l.Up, l.Down)
 	}
 }
 

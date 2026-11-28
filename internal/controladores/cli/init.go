@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/zara-te05/Marga/internal/datos/motor/sqlserver"
 	"github.com/zara-te05/Marga/internal/datos/proyecto"
 	"github.com/zara-te05/Marga/internal/datos/remoto"
 	"github.com/zara-te05/Marga/internal/datos/store"
@@ -278,7 +279,9 @@ func pedirBase(c *cobra.Command) (url, motor string, conecta bool, err error) {
 		e := proyecto.Entorno{URL: url}
 		real, errU := e.URLReal()
 		if errU == nil {
-			errU = ProbarConexion(driver, real)
+			if real, errU = cadenaDriver(motor, real); errU == nil {
+				errU = ProbarConexion(driver, real)
+			}
 		}
 		if errU == nil {
 			linea(c, "  %s Conexión correcta (%s)", sAcento.Render("✓"), e.URLOculta())
@@ -429,9 +432,10 @@ func motorDeURL(u string) string {
 	switch {
 	case strings.HasPrefix(l, "postgres://"), strings.HasPrefix(l, "postgresql://"):
 		return "postgresql"
-	case strings.HasPrefix(l, "sqlserver://"):
+	case sqlserver.EsCadena(u): // sqlserver://…, odbc:… o "server=…;database=…"
 		return "sqlserver"
-	case strings.Contains(l, "@tcp("), strings.Contains(l, "@unix("):
+	case strings.HasPrefix(l, "mysql://"), strings.HasPrefix(l, "mariadb://"),
+		strings.Contains(l, "@tcp("), strings.Contains(l, "@unix("):
 		return "mysql"
 	}
 	return ""

@@ -63,3 +63,29 @@ func TestTemaPersonalizado(t *testing.T) {
 		t.Fatalf("guardar el tema no debe borrar los colores propios: %+v", c)
 	}
 }
+
+// T-SQL: sus tipos y palabras, las variables y los nombres entre corchetes; los
+// subíndices de PostgreSQL siguen siendo paréntesis.
+func TestResaltadoTSQL(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	defer lipgloss.SetColorProfile(termenv.Ascii)
+	e := terminal.NuevosEstilosSQL(terminal.Temas["marga"])
+	sql := "CREATE PROC dbo.p @id int AS SELECT TOP 5 [order], [dbo].[x]]y] FROM t WHERE id = @id AND @@ROWCOUNT > 0 AND n <> N'[0-9]';\nGO\nSELECT a[1], ARRAY[1,2] WHERE j @> '{}'"
+	out := terminal.ResaltarSQL(sql, e)
+	if ansi.Strip(out) != sql {
+		t.Fatalf("el resaltado no debe cambiar el texto:\n%q", ansi.Strip(out))
+	}
+	for nombre, pieza := range map[string]string{
+		"PROC": e.Clave.Render("PROC"), "TOP": e.Clave.Render("TOP"), "GO": e.Clave.Render("GO"),
+		"variable": e.Parametro.Render("@id"), "@@ROWCOUNT": e.Parametro.Render("@@ROWCOUNT"),
+		"[order]": e.Comillas.Render("[order]"), "[x]]y]": e.Comillas.Render("[x]]y]"),
+		"subíndice": e.Parentesis[0].Render("[") + e.Numero.Render("1"), "operador @>": e.Operador.Render("@>"),
+	} {
+		if !strings.Contains(out, pieza) {
+			t.Errorf("falta el color de %s en:\n%q", nombre, out)
+		}
+	}
+	if !strings.Contains(terminal.ResaltarSQL("x nvarchar(50), y datetime2, z uniqueidentifier", e), e.Tipo.Render("uniqueidentifier")) {
+		t.Error("tipos de SQL Server")
+	}
+}

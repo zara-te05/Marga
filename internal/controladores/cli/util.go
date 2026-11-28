@@ -15,7 +15,10 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/zara-te05/Marga/internal/datos/migrador"
+	"github.com/zara-te05/Marga/internal/datos/motor/mysql"
+	"github.com/zara-te05/Marga/internal/datos/motor/sqlserver"
 	"github.com/zara-te05/Marga/internal/datos/proyecto"
+	"github.com/zara-te05/Marga/internal/datos/ramabd"
 	"github.com/zara-te05/Marga/internal/datos/remoto"
 	"github.com/zara-te05/Marga/internal/modelos/esquema"
 	"github.com/zara-te05/Marga/internal/modelos/sugerencia"
@@ -103,6 +106,53 @@ func driverDe(motor string) (string, error) {
 		return "sqlserver", nil
 	}
 	return "", sugerencia.Nuevof("usa --motor postgresql, mysql o sqlserver", "motor no soportado: %s", motor)
+}
+
+// cadenaDriver convierte la cadena del entorno en la que espera el driver
+// (mysql://… → DSN del driver de MySQL). Si Marga no migra ese motor, la deja igual.
+// (SQL Server: el driver entiende la cadena tal cual; Marga solo exige que diga la base.)
+func cadenaDriver(nombreMotor, cadena string) (string, error) {
+	m, err := motor.De(nombreMotor)
+	if err != nil {
+		return cadena, nil
+	}
+	return m.Conexion(cadena)
+}
+
+// motorProyecto: el motor de las migraciones del proyecto. Si todos los entornos
+// usan el mismo (un proyecto iniciado con el motor por defecto y luego apuntado a
+// MySQL), es ese; si no, el de config.json.
+func motorProyecto(p *proyecto.Proyecto) string {
+	ents, err := p.Entornos()
+	if err != nil || len(ents) == 0 {
+		return p.Config.Motor
+	}
+	motor := ""
+	for _, e := range ents {
+		m := e.Motor
+		if m == "" {
+			m = p.Config.Motor
+		}
+		if motor != "" && m != motor {
+			return p.Config.Motor
+		}
+		motor = m
+	}
+	return motor
+}
+
+// baseDeCadena: el nombre de la base de una cadena de conexión ("" si no se sabe).
+func baseDeCadena(cadena string) string {
+	if mysql.EsCadena(cadena) {
+		b, _ := mysql.BaseDeCadena(cadena)
+		return b
+	}
+	if sqlserver.EsCadena(cadena) {
+		b, _ := sqlserver.BaseDeCadena(cadena)
+		return b
+	}
+	b, _ := ramabd.BaseDeURL(cadena)
+	return b
 }
 
 // plural: plural(1, "migración", "migraciones") -> "1 migración".

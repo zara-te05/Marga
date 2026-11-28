@@ -35,3 +35,21 @@ func TestAutocompletadoSQL(t *testing.T) {
 		t.Error("sin ; no se ejecuta")
 	}
 }
+
+// En SQL Server: una línea GO ejecuta, y un ; dentro de un BEGIN … END sin cerrar no.
+func TestConsolaSQLServer(t *testing.T) {
+	for s, quiero := range map[string]bool{
+		"CREATE PROCEDURE p AS\nBEGIN\n  SELECT 1;":          false,
+		"CREATE PROCEDURE p AS\nBEGIN\n  SELECT 1;\nEND;":    true,
+		"CREATE PROCEDURE p AS\nBEGIN\n  SELECT 1;\nEND\ngo": true,
+		"BEGIN TRAN;": true,
+		"SELECT CASE WHEN x = 1 THEN 'BEGIN' ELSE 'b' END FROM t;":          true,
+		"CREATE TRIGGER t ON x AFTER INSERT AS\nBEGIN -- END\n  SET a = 1;": false,
+		"SELECT 1\nGO 2":     true,
+		"SELECT 1\nGOTO fin": false,
+	} {
+		if got := cli.Completo(s); got != quiero {
+			t.Errorf("Completo(%q) = %v, quería %v", s, got, quiero)
+		}
+	}
+}

@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/lib/pq"
 	"github.com/zara-te05/Marga/internal/datos/motor"
 	"github.com/zara-te05/Marga/internal/datos/proyecto"
 	"github.com/zara-te05/Marga/internal/modelos/esquema"
@@ -23,25 +23,6 @@ const tabla = "marga_history"
 
 // Clave del bloqueo: evita que dos personas apliquen migraciones a la vez.
 const claveBloqueo = 727_4270
-
-const ddlHistorial = `
-CREATE TABLE IF NOT EXISTS marga_history (
-    version      VARCHAR(32) PRIMARY KEY,
-    nombre       TEXT        NOT NULL,
-    checksum     CHAR(64)    NOT NULL,
-    aplicada_en  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    duracion_ms  INTEGER     NOT NULL,
-    aplicada_por TEXT        NOT NULL
-)`
-
-// marga_esquema guarda el esquema tal como lo dejó la última migración de Marga.
-// Compararlo con el esquema real revela cambios hechos a mano (drift).
-const ddlEsquema = `
-CREATE TABLE IF NOT EXISTS marga_esquema (
-    id             INTEGER     PRIMARY KEY CHECK (id = 1),
-    esquema        JSONB       NOT NULL,
-    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
-)`
 
 type Aplicada struct {
 	Version     string
@@ -71,6 +52,9 @@ func Abrir(ctx context.Context, e proyecto.Entorno) (*Migrador, error) {
 	if err != nil {
 		return nil, err
 	}
+	if url, err = mot.Conexion(url); err != nil {
+		return nil, fmt.Errorf("cadena de conexión inválida: %w", err)
+	}
 	db, err := sql.Open(mot.Driver(), url)
 	if err != nil {
 		return nil, fmt.Errorf("cadena de conexión inválida: %w", err)
@@ -89,8 +73,8 @@ func (m *Migrador) Close() error { return m.db.Close() }
 
 // Historial lee marga_history; si la tabla no existe, la BD no tiene migraciones aplicadas.
 func (m *Migrador) Historial(ctx context.Context) ([]Aplicada, error) {
-	var existe bool
-	if err := m.db.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, tabla).Scan(&existe); err != nil {
+	existe, err := m.mot.ExisteTabla(ctx, m.db, tabla)
+	if err != nil {
 		return nil, err
 	}
 	if !existe {
@@ -222,13 +206,13 @@ func (m *Migrador) Renumerar(ctx context.Context, filas []Fila) error {
 		}
 	}
 	for _, f := range ren {
-		if _, err := tx.ExecContext(ctx, `UPDATE marga_history SET version = $1 WHERE version = $2`,
+		if _, err := tx.ExecContext(ctx, m.mot.SQL(`UPDATE marga_history SET version = $1 WHERE version = $2`),
 			"tmp_"+f.Registro.Version, f.Registro.Version); err != nil {
 			return err
 		}
 	}
 	for _, f := range ren {
-		if _, err := tx.ExecContext(ctx, `UPDATE marga_history SET version = $1, nombre = $2 WHERE version = $3`,
+		if _, err := tx.ExecContext(ctx, m.mot.SQL(`UPDATE marga_history SET version = $1, nombre = $2 WHERE version = $3`),
 			f.Version, f.Nombre, "tmp_"+f.Registro.Version); err != nil {
 			return fmt.Errorf("renumerar %s: %w", f.ID(), err)
 		}
@@ -244,7 +228,7 @@ func (m *Migrador) Registrar(ctx context.Context, mig proyecto.Migracion, autor 
 		return nil, err
 	}
 	defer m.liberar(conn)
-	if err := asegurarTablas(ctx, conn); err != nil {
+	if err := m.asegurarTablas(ctx, conn); err != nil {
 		return nil, err
 	}
 	tx, err := conn.BeginTx(ctx, nil)
@@ -252,8 +236,8 @@ func (m *Migrador) Registrar(ctx context.Context, mig proyecto.Migracion, autor 
 		return nil, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO marga_history (version, nombre, checksum, duracion_ms, aplicada_por) VALUES ($1, $2, $3, 0, $4)`,
+	if _, err := tx.ExecContext(ctx, m.mot.SQL(`
+		INSERT INTO marga_history (version, nombre, checksum, duracion_ms, aplicada_por) VALUES ($1, $2, $3, 0, $4)`),
 		mig.Version, mig.Nombre, mig.Checksum, autor); err != nil {
 		return nil, err
 	}
@@ -300,16 +284,16 @@ func (m *Migrador) Subir(ctx context.Context, migs []proyecto.Migracion, autor s
 		return err
 	}
 	defer m.liberar(conn)
-	if err := asegurarTablas(ctx, conn); err != nil {
+	if err := m.asegurarTablas(ctx, conn); err != nil {
 		return err
 	}
 	for _, mig := range migs {
 		inicio := time.Now()
 		var snap *esquema.Esquema
-		err := ejecutar(ctx, conn, mig.SinTransaccion, mig.Up, func(q execer) error {
-			if _, err := q.ExecContext(ctx, `
+		err := m.ejecutar(ctx, conn, mig.SinTransaccion, mig.Up, func(q execer) error {
+			if _, err := q.ExecContext(ctx, m.mot.SQL(`
 				INSERT INTO marga_history (version, nombre, checksum, duracion_ms, aplicada_por)
-				VALUES ($1, $2, $3, $4, $5)`,
+				VALUES ($1, $2, $3, $4, $5)`),
 				mig.Version, mig.Nombre, mig.Checksum, int(time.Since(inicio).Milliseconds()), autor); err != nil {
 				return err
 			}
@@ -318,7 +302,7 @@ func (m *Migrador) Subir(ctx context.Context, migs []proyecto.Migracion, autor s
 			return err
 		})
 		if err != nil {
-			err = explicar(err, mig.Up)
+			err = m.explicar(err, mig.Up)
 			snap = nil
 		}
 		if ev != nil {
@@ -338,7 +322,7 @@ func (m *Migrador) Bajar(ctx context.Context, migs []proyecto.Migracion, ev Even
 		return err
 	}
 	defer m.liberar(conn)
-	if err := asegurarTablas(ctx, conn); err != nil {
+	if err := m.asegurarTablas(ctx, conn); err != nil {
 		return err
 	}
 	for _, mig := range migs {
@@ -348,8 +332,8 @@ func (m *Migrador) Bajar(ctx context.Context, migs []proyecto.Migracion, ev Even
 		if mig.Down == "" {
 			err = errors.New("no tiene script DOWN (archivo .down.sql vacío)")
 		} else {
-			err = ejecutar(ctx, conn, mig.SinTransaccion, mig.Down, func(q execer) error {
-				if _, err := q.ExecContext(ctx, `DELETE FROM marga_history WHERE version = $1`, mig.Version); err != nil {
+			err = m.ejecutar(ctx, conn, mig.SinTransaccion, mig.Down, func(q execer) error {
+				if _, err := q.ExecContext(ctx, m.mot.SQL(`DELETE FROM marga_history WHERE version = $1`), mig.Version); err != nil {
 					return err
 				}
 				var err error
@@ -357,7 +341,7 @@ func (m *Migrador) Bajar(ctx context.Context, migs []proyecto.Migracion, ev Even
 				return err
 			})
 			if err != nil {
-				err = explicar(err, mig.Down)
+				err = m.explicar(err, mig.Down)
 				snap = nil
 			}
 		}
@@ -377,17 +361,49 @@ type execer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func asegurarTablas(ctx context.Context, q execer) error {
-	if _, err := q.ExecContext(ctx, ddlHistorial); err != nil {
-		return fmt.Errorf("no se pudo crear %s: %w", tabla, err)
-	}
-	if _, err := q.ExecContext(ctx, ddlEsquema); err != nil {
-		return fmt.Errorf("no se pudo crear marga_esquema: %w", err)
-	}
-	if _, err := q.ExecContext(ctx, ddlScripts); err != nil {
-		return fmt.Errorf("no se pudo crear marga_scripts: %w", err)
+// asegurarTablas crea, si faltan, las tablas con las que Marga lleva su registro.
+func (m *Migrador) asegurarTablas(ctx context.Context, q execer) error {
+	for _, ddl := range m.mot.Internas() {
+		if _, err := q.ExecContext(ctx, ddl); err != nil {
+			return fmt.Errorf("no se pudieron crear las tablas de Marga (%s): %w", nombreInterna(ddl), err)
+		}
 	}
 	return nil
+}
+
+// nombreInterna: "CREATE TABLE IF NOT EXISTS marga_history (…" → "marga_history"
+// (también "IF OBJECT_ID(…) IS NULL CREATE TABLE marga_history (…", de SQL Server).
+func nombreInterna(ddl string) string {
+	campos := strings.Fields(ddl)
+	for i, c := range campos {
+		if !strings.EqualFold(c, "TABLE") || i+1 >= len(campos) {
+			continue
+		}
+		j := i + 1
+		if j+2 < len(campos) && strings.EqualFold(campos[j], "IF") && strings.EqualFold(campos[j+1], "NOT") && strings.EqualFold(campos[j+2], "EXISTS") {
+			j += 3
+		}
+		if j < len(campos) {
+			return strings.Trim(campos[j], "`\"([]")
+		}
+	}
+	return "marga_history"
+}
+
+// guardar actualiza la fila con `update` y, si no existía, la crea con `insert`
+// (sirve igual en todos los motores, a diferencia de ON CONFLICT). Los $1, $2… de
+// cada consulta van en orden y cada uno se usa una vez: así funcionan también con
+// los "?" de MySQL (y con los @p1, @p2… de SQL Server).
+func (m *Migrador) guardar(ctx context.Context, q execer, update string, argsUpdate []any, insert string, argsInsert []any) error {
+	r, err := q.ExecContext(ctx, m.mot.SQL(update), argsUpdate...)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err == nil && n > 0 {
+		return nil
+	}
+	_, err = q.ExecContext(ctx, m.mot.SQL(insert), argsInsert...)
+	return err
 }
 
 // guardarLineaBase lee el esquema actual y lo guarda como "lo que dejó Marga".
@@ -397,9 +413,9 @@ func (m *Migrador) guardarLineaBase(ctx context.Context, q execer) (*esquema.Esq
 		return nil, fmt.Errorf("no se pudo leer el esquema: %w", err)
 	}
 	b, _ := json.Marshal(e)
-	if _, err := q.ExecContext(ctx, `
-		INSERT INTO marga_esquema (id, esquema) VALUES (1, $1)
-		ON CONFLICT (id) DO UPDATE SET esquema = EXCLUDED.esquema, actualizado_en = now()`, string(b)); err != nil {
+	if err := m.guardar(ctx, q,
+		`UPDATE marga_esquema SET esquema = $1, actualizado_en = CURRENT_TIMESTAMP WHERE id = 1`, []any{string(b)},
+		`INSERT INTO marga_esquema (id, esquema) VALUES (1, $1)`, []any{string(b)}); err != nil {
 		return nil, err
 	}
 	return &e, nil
@@ -423,8 +439,7 @@ func (m *Migrador) Motor() motor.Motor { return m.mot }
 // CHECK), la completa con lo que hay ahora en la base y la vuelve a guardar: la
 // primera vez que esta versión de Marga ve la base, esos objetos no son drift.
 func (m *Migrador) LineaBase(ctx context.Context) (*esquema.Esquema, error) {
-	var existe bool
-	if err := m.db.QueryRowContext(ctx, `SELECT to_regclass('marga_esquema') IS NOT NULL`).Scan(&existe); err != nil || !existe {
+	if existe, err := m.mot.ExisteTabla(ctx, m.db, "marga_esquema"); err != nil || !existe {
 		return nil, err
 	}
 	var raw []byte
@@ -448,7 +463,7 @@ func (m *Migrador) LineaBase(ctx context.Context) (*esquema.Esquema, error) {
 	}
 	e, m.Incorporados = esquema.Completar(e, real)
 	b, _ := json.Marshal(e)
-	if _, err := m.db.ExecContext(ctx, `UPDATE marga_esquema SET esquema = $1 WHERE id = 1`, string(b)); err != nil {
+	if _, err := m.db.ExecContext(ctx, m.mot.SQL(`UPDATE marga_esquema SET esquema = $1 WHERE id = 1`), string(b)); err != nil {
 		return nil, fmt.Errorf("no se pudo actualizar el formato de la línea base: %w", err)
 	}
 	return &e, nil
@@ -461,7 +476,7 @@ func (m *Migrador) AceptarEsquema(ctx context.Context) (*esquema.Esquema, error)
 		return nil, err
 	}
 	defer conn.Close()
-	if err := asegurarTablas(ctx, conn); err != nil {
+	if err := m.asegurarTablas(ctx, conn); err != nil {
 		return nil, err
 	}
 	return m.guardarLineaBase(ctx, conn)
@@ -486,9 +501,11 @@ func (m *Migrador) Drift(ctx context.Context) (cambios []string, real esquema.Es
 }
 
 // ejecutar corre el SQL y el registro en el historial juntos: o pasan los dos o ninguno.
-func ejecutar(ctx context.Context, conn *sql.Conn, sinTx bool, sqlText string, registrar func(execer) error) error {
+// (En un motor sin DDL transaccional, como MySQL, el CREATE/ALTER/DROP que ya corrió
+// no se deshace: ver explicar.)
+func (m *Migrador) ejecutar(ctx context.Context, conn *sql.Conn, sinTx bool, sqlText string, registrar func(execer) error) error {
 	if sinTx {
-		if _, err := conn.ExecContext(ctx, sqlText); err != nil {
+		if err := m.mot.Ejecutar(ctx, conn, sqlText); err != nil {
 			return err
 		}
 		return registrar(conn)
@@ -497,7 +514,7 @@ func ejecutar(ctx context.Context, conn *sql.Conn, sinTx bool, sqlText string, r
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, sqlText); err != nil {
+	if err := m.mot.Ejecutar(ctx, tx, sqlText); err != nil {
 		tx.Rollback()
 		return err
 	}
@@ -508,22 +525,46 @@ func ejecutar(ctx context.Context, conn *sql.Conn, sinTx bool, sqlText string, r
 	return tx.Commit()
 }
 
-// explicar convierte un error de PostgreSQL en algo legible, con número de línea.
-func explicar(err error, sqlText string) error {
-	var pe *pq.Error
-	if !errors.As(err, &pe) {
-		return err
+// explicar convierte el error del motor en algo legible. Si el motor no deshace el
+// DDL con ROLLBACK (MySQL), avisa que lo que alcanzó a correr se quedó aplicado.
+func (m *Migrador) explicar(err error, sqlText string) error {
+	err = m.mot.Explicar(err, sqlText)
+	if !m.mot.DDLEnTransaccion() && cambiaEsquema(sqlText) {
+		err = fmt.Errorf("%w\n  ojo: %s no deshace CREATE, ALTER ni DROP; lo que se ejecutó antes del error quedó aplicado. Revisa con marga drift y corrige a mano antes de reintentar", err, m.NombreMotor())
 	}
-	msg := pe.Message
-	if pos, e := strconv.Atoi(pe.Position); e == nil && pos > 0 && pos <= len(sqlText) {
-		linea := strings.Count(sqlText[:pos-1], "\n") + 1
-		msg = fmt.Sprintf("línea %d: %s", linea, msg)
-	}
-	if pe.Detail != "" {
-		msg += " (" + pe.Detail + ")"
-	}
-	if pe.Hint != "" {
-		msg += ". Sugerencia: " + pe.Hint
-	}
-	return errors.New(msg)
+	return err
 }
+
+var reDDL = regexp.MustCompile(`(?i)(^|;)\s*(CREATE|ALTER|DROP|RENAME|TRUNCATE)\b`)
+
+// cambiaEsquema: el script tiene alguna sentencia DDL (CREATE, ALTER, DROP, RENAME,
+// TRUNCATE) al inicio de una línea o después de un ";".
+func cambiaEsquema(sqlText string) bool {
+	for _, l := range strings.Split(sqlText, "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "--") || strings.HasPrefix(l, "#") {
+			continue
+		}
+		if reDDL.MatchString(l) {
+			return true
+		}
+	}
+	return false
+}
+
+// NombreMotor: el motor como se escribe para una persona ("MySQL", "PostgreSQL").
+func (m *Migrador) NombreMotor() string {
+	switch n := m.mot.Nombre(); n {
+	case "mysql":
+		return "MySQL"
+	case "postgresql":
+		return "PostgreSQL"
+	case "sqlserver":
+		return "SQL Server"
+	default:
+		return n
+	}
+}
+
+// DDLSeDeshace: si un CREATE, ALTER o DROP que falla se deshace con la transacción
+// (PostgreSQL sí, MySQL no). La CLI lo usa para no prometer lo que no pasa.
+func (m *Migrador) DDLSeDeshace() bool { return m.mot.DDLEnTransaccion() }
