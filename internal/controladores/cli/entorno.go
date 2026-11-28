@@ -26,6 +26,8 @@ var envAddCmd = &cobra.Command{
 	Use:   "add NOMBRE URL",
 	Short: "Agrega o reemplaza un entorno",
 	Example: `  marga env add dev "postgres://marga:marga@localhost:5432/tienda?sslmode=disable"
+  marga env add dev "mysql://marga:marga@localhost:3306/tienda"
+  marga env add dev "sqlserver://sa:Clave123@localhost:1433?database=tienda"
   marga env add prod '$DATABASE_URL'`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(c *cobra.Command, args []string) error {
@@ -38,7 +40,10 @@ var envAddCmd = &cobra.Command{
 		}
 		motor := envMotor
 		if motor == "" {
-			motor = p.Config.Motor
+			// La forma de la cadena dice el motor (mysql://…, postgres://…); si no, el del proyecto.
+			if motor = motorDeURL(args[1]); motor == "" {
+				motor = p.Config.Motor
+			}
 		}
 		if _, err := driverDe(motor); err != nil {
 			return err
@@ -155,6 +160,9 @@ var envProbarCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if url, err = cadenaDriver(e.Motor, url); err != nil {
+			return sugerencia.Con(fmt.Errorf("%s: %w", nombre, err), pruebaConexion(e.Motor, nombre))
+		}
 		if err := ProbarConexion(driver, url); err != nil {
 			return sugerencia.Con(fmt.Errorf("%s: %w", nombre, err), pruebaConexion(e.Motor, nombre))
 		}
@@ -164,7 +172,7 @@ var envProbarCmd = &cobra.Command{
 }
 
 func init() {
-	envAddCmd.Flags().StringVar(&envMotor, "motor", "", "motor (por defecto el del proyecto)")
+	envAddCmd.Flags().StringVar(&envMotor, "motor", "", "motor (por defecto: el de la cadena, o el del proyecto)")
 	envAddCmd.Flags().BoolVar(&envCompartido, "compartido", false, "la base la usa todo el equipo (staging, prod…)")
 	envAddCmd.Flags().BoolVar(&envPersonal, "personal", false, "es tu base local (se reporta como nombre@usuario)")
 	envCmd.AddCommand(envAddCmd, envLsCmd, envRmCmd, envProbarCmd)

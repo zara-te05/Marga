@@ -222,7 +222,11 @@ func (e Entorno) URLReal() (string, error) {
 
 // URLOculta esconde la contraseña para mostrarla en pantalla.
 func (e Entorno) URLOculta() string {
-	return regexp.MustCompile(`(://[^:/@]+:)[^@]*@`).ReplaceAllString(e.URL, "${1}****@")
+	u := regexp.MustCompile(`(://[^:/@]+:)[^@]*@`).ReplaceAllString(e.URL, "${1}****@")
+	// DSN de MySQL: usuario:clave@tcp(host:3306)/base
+	u = regexp.MustCompile(`^([^:/@()]+:)[^@]*@(tcp|unix)\(`).ReplaceAllString(u, "${1}****@${2}(")
+	// Cadena ADO/ODBC de SQL Server: …;password=clave;… (o pwd=, con comillas o llaves)
+	return regexp.MustCompile(`(?i)((?:^|;)\s*(?:password|pwd)\s*=\s*)(\{(?:[^}]|\}\})*\}|"(?:[^"]|"")*"|[^;]*)`).ReplaceAllString(u, "${1}****")
 }
 
 // ---------------------------------------------------------------- Mapa con el servidor

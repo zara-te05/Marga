@@ -1,7 +1,7 @@
 # `marga` · la CLI
 
 Control de versiones para bases de datos. Aplica, revierte y sincroniza migraciones
-de PostgreSQL, y las comparte con tu equipo a través del servidor de Marga (`marga-server`).
+de PostgreSQL, MySQL y SQL Server, y las comparte con tu equipo a través del servidor de Marga (`marga-server`).
 
 ¿Primera vez? Sigue el [inicio rápido](inicio-rapido.md): de cero a tu primera migración en 5 minutos.
 
@@ -228,7 +228,10 @@ Tus compañeros clonan el repo, apuntan `marga env add dev …` a una base vací
 - **Checksums**: si editas una migración que ya se aplicó, `status` lo marca y `up` se niega a seguir.
   La regla es la de git: lo publicado no se reescribe; crea una migración nueva.
 - **Producción**: los entornos llamados `prod`/`produccion` exigen `--si` en `up` y `down`.
-- **Errores legibles**: los errores de PostgreSQL muestran la línea del archivo donde ocurrieron.
+- **Errores legibles**: los errores de PostgreSQL y SQL Server muestran la línea del archivo donde
+  ocurrieron (en MySQL, los de sintaxis).
+- **En MySQL** el DDL (`CREATE`, `ALTER`, `DROP`) no se puede deshacer: ver [MySQL](#mysql).
+  En SQL Server sí, como en PostgreSQL: ver [SQL Server](#sql-server).
 - **Equipos**: si tú y un compañero crean la misma versión (p. ej. `0006`) sin saberlo, `push` te pide
   hacer `pull` primero y `pull` renumera **tu** migración sin enviar. Así todos tienen la misma numeración.
 
@@ -518,11 +521,99 @@ marga up --env prod --si
 | `MARGA_SIN_AVISO_VERSION` | `marga version` no consulta si hay una versión nueva |
 | `EDITOR` / `VISUAL` | editor para `e` en `marga ui` y `\e` en `marga sql` (p. ej. `code --wait`, `nvim`) |
 
+## MySQL
+
+Todo lo de esta guía funciona igual con MySQL 8.0 (`commit`, `up`, `down`, `status`,
+`drift`, `esquema`, `adoptar`, `verificar`, `revisar`, repetibles, seeds y `marga sql`),
+salvo las bases por rama. La cadena puede ir en cualquiera de las dos formas comunes;
+Marga reconoce el motor por ella:
+
+```
+marga env add dev "mysql://usuario:clave@localhost:3306/tienda"
+marga env add dev "usuario:clave@tcp(localhost:3306)/tienda"
+```
+
+Lo que cambia respecto a PostgreSQL:
+
+- **El DDL no se deshace.** En MySQL cada `CREATE`, `ALTER` o `DROP` confirma la transacción.
+  Si una migración falla en la tercera sentencia, las dos primeras ya quedaron aplicadas:
+  Marga lo dice al fallar (*la que falló pudo quedar a medias*) y sugiere `marga drift` para ver
+  qué quedó. Por eso en MySQL conviene más que nunca correr `marga verificar` antes de un PR.
+  Los cambios de datos (`INSERT`, `UPDATE`, `DELETE`) sí se deshacen.
+- **`marga sql` no prueba DDL.** Sin `--guardar` se niega a ejecutar un `CREATE`, `ALTER` o
+  `DROP` (no podría deshacerlo); las consultas y los cambios de datos sí se prueban y se deshacen.
+- **`DELIMITER` funciona.** Los procedimientos, funciones y triggers se pueden escribir como en
+  Workbench o en el cliente `mysql`, con `DELIMITER $$ … $$`. Marga lo interpreta al aplicar, y
+  `commit`/`adoptar` los escriben así, para que el archivo también sirva fuera de Marga.
+- **Sin `DEFINER`.** `commit` y `adoptar` quitan el `DEFINER=usuario@host` de rutinas y triggers:
+  depende de quién los creó y en otro servidor ese usuario puede no existir.
+- **Vistas portables.** MySQL guarda las vistas con el nombre de la base (`` `tienda`.`clientes` ``);
+  Marga lo quita para que la migración sirva en cualquier base.
+- **El análisis de riesgo es el de MySQL**: no sugiere `CONCURRENTLY` (MySQL 8 crea índices sin
+  bloquear escrituras) y sí avisa que `MODIFY COLUMN` y las llaves foráneas nuevas copian la tabla.
+- **Permisos**: `verificar` y `adoptar` crean una base temporal; el usuario necesita `CREATE` y `DROP`
+  (`GRANT CREATE, DROP ON *.* TO usuario`). Para leer rutinas y vistas ajenas, `SHOW_ROUTINE` y `SHOW VIEW`.
+
+No se probó con MariaDB (su `information_schema` tiene diferencias).
+
+## SQL Server
+
+Todo lo de esta guía funciona igual con SQL Server 2017 o posterior y Azure SQL (`commit`, `up`,
+`down`, `status`, `drift`, `esquema`, `adoptar`, `verificar`, `revisar`, repetibles, seeds y
+`marga sql`), salvo las bases por rama. Marga reconoce el motor por la cadena, en cualquiera de
+las formas del driver de Microsoft:
+
+```
+marga env add dev "sqlserver://sa:Clave123@localhost:1433?database=tienda"
+marga env add dev "sqlserver://sa:Clave123@localhost/SQLEXPRESS?database=tienda"
+marga env add dev "server=localhost,1433;user id=sa;password=Clave123;database=tienda"
+```
+
+En la URL, la ruta (`/SQLEXPRESS`) es la **instancia**, no la base: la base va en `?database=`.
+En un servidor de desarrollo con certificado propio agrega `&encrypt=disable` (o
+`TrustServerCertificate=true` en la forma `server=…`).
+
+Lo que conviene saber:
+
+- **El DDL sí se deshace.** Como en PostgreSQL, cada migración va completa o no va: si falla la
+  tercera sentencia, las dos primeras se deshacen. Marga activa `XACT_ABORT` para que el primer
+  error detenga el lote. Lo que SQL Server no permite en una transacción (`CREATE DATABASE`, un
+  índice `FULLTEXT`…) necesita `-- marga:sin-transaccion`.
+- **`GO` funciona.** `CREATE VIEW`, `FUNCTION`, `PROCEDURE` y `TRIGGER` tienen que ir solos en su
+  lote: sepáralos con una línea `GO`, como en SSMS o `sqlcmd` (`GO 3` repite el lote). Marga lo
+  interpreta al aplicar, y `commit`/`adoptar` escriben así los archivos, para que también sirvan
+  fuera de Marga. Los errores dicen la línea del archivo, no la del lote.
+- **Restricciones sin nombre.** SQL Server inventa un nombre distinto en cada base para las
+  `PRIMARY KEY`, `UNIQUE`, `CHECK`, `FOREIGN KEY` y `DEFAULT` sin nombre (`PK__clientes__3213E83F…`).
+  Marga no guarda esos nombres: los compara por su definición y, para quitarlos, el SQL que genera
+  los busca en el catálogo por tabla y columnas. Así la misma migración sirve en todas las bases.
+  Los `DEFAULT` siempre se tratan así (aunque tengan nombre).
+- **Lo que obliga a rehacer cosas.** `ALTER COLUMN` falla si un índice, una llave, un `CHECK`, un
+  `DEFAULT` o una columna calculada usa la columna: `commit` los quita antes y los vuelve a poner
+  después, en orden. Si cambia una vista o función, también rehace las que dependen de ella (por si
+  usan `SCHEMABINDING`). El `IDENTITY` de una columna existente no se puede cambiar con `ALTER COLUMN`:
+  `commit` lo avisa y deja un comentario para hacerlo a mano.
+- **Esquemas.** Los objetos de `dbo` se nombran sin esquema (`clientes`); los demás, con él
+  (`ventas.pedidos`). `commit` y `adoptar` crean los esquemas que hagan falta (no los borran en el DOWN).
+- **`marga sql` prueba DDL**, como en PostgreSQL: el `ALTER` se deshace al terminar. También
+  entiende `GO`: en un archivo o con `-c` separa lotes, y en la Consola una línea `GO` ejecuta lo
+  escrito (útil para un `CREATE PROCEDURE` con `;` adentro: mientras un `BEGIN` no tenga su `END`,
+  el `;` no lo ejecuta). La Consola resalta las palabras, tipos, `@variables` y `[nombres]` de T-SQL.
+- **El análisis de riesgo es el de SQL Server**: para índices en tablas grandes sugiere
+  `WITH (ONLINE = ON)` y para llaves foráneas `WITH NOCHECK` + `WITH CHECK CHECK CONSTRAINT`.
+- **Permisos**: `verificar` y `adoptar` crean una base temporal; el usuario necesita el rol
+  `dbcreator`. Para leer vistas, funciones y triggers ajenos, `VIEW DEFINITION`. Los módulos
+  cifrados (`WITH ENCRYPTION`) no se pueden leer.
+
+No sigue (todavía): secuencias, sinónimos, tipos de tabla, particiones, índices XML, espaciales y
+`FULLTEXT`, tablas temporales (`SYSTEM_VERSIONING`) ni el orden de los triggers (`sp_settriggerorder`).
+Si la llave primaria es `NONCLUSTERED` y la tabla no tiene otro índice agrupado, al recrearla
+queda agrupada.
+
 ## Limitaciones actuales
 
-- Aplicar migraciones: solo PostgreSQL (`env probar` también funciona con MySQL y SQL Server).
+- Aplicar migraciones: PostgreSQL, MySQL y SQL Server.
 - `marga checkout` solo existe para proyectos sin git; con git, Marga sigue la rama de git.
 - Las bases por rama solo existen en PostgreSQL y en entornos personales.
-- La introspección, el drift y `marga adoptar` solo funcionan en PostgreSQL. Cada motor
-  vive en `internal/datos/motor/<motor>/` detrás de la interfaz `Motor`; agregar MySQL es
-  implementar esa interfaz.
+- Cada motor vive en `internal/datos/motor/<motor>/` detrás de la interfaz `Motor`;
+  agregar SQLite es implementar esa interfaz (como `motor/sqlserver`).

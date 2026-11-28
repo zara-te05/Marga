@@ -119,7 +119,7 @@ No genera: quitar o renombrar valores de un ENUM (deja un aviso), ni renombres
 		id := version + "_" + nombreMig
 		up := fmt.Sprintf("-- Migración %s: %s\n-- Generada por `marga commit` a partir de los cambios en %s. Revísala antes de enviarla.\n\n%s", version, desc, nombre, gen.Up)
 		down := fmt.Sprintf("-- Reversión de %s: %s\n\n%s", version, desc, gen.Down)
-		mostrarRiesgo(c, id, riesgo.Analizar(up, down), false)
+		mostrarRiesgo(c, id, riesgo.AnalizarMotor(m.Motor().Nombre(), up, down), false)
 		if commitDryRun {
 			linea(c, "%s", sTenue.Render("(simulación: no se escribió ni registró nada)"))
 			return nil
@@ -207,7 +207,7 @@ Sin argumentos revisa las migraciones que aún no envías al servidor (o todas s
 		}
 		cuenta := map[string]int{}
 		for _, l := range elegidas {
-			hs := riesgo.Analizar(l.Up, l.Down)
+			hs := riesgo.AnalizarMotor(motorProyecto(p), l.Up, l.Down)
 			for _, h := range hs {
 				cuenta[h.Nivel]++
 			}

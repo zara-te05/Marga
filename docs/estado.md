@@ -1,6 +1,6 @@
 # Estado de Marga
 
-_Actualizado: 16 de noviembre de 2026_
+_Actualizado: 21 de noviembre de 2026_
 
 Marga es control de versiones para el esquema de la base de datos, pensado para trabajar
 junto a git: cada cambio al esquema es una migración (`up` / `down`) que se comparte con el
@@ -110,17 +110,39 @@ Tiene dos piezas:
 
 1. ~~`marga adoptar` para bases PostgreSQL existentes~~ ✔
 2. ~~Separar el modelo del esquema y crear la interfaz `Motor`~~ ✔
-3. [ ] **MySQL / MariaDB**: implementar `Motor` en `internal/datos/motor/mysql`
-       (leer `information_schema`, generar DDL, `GET_LOCK` para el bloqueo).
-       Ojo: MySQL no hace DDL dentro de transacciones (`DDLEnTransaccion() = false`), así
-       que una migración que falla a la mitad no se revierte sola; hay que avisarlo.
-       Las bases por rama tendrán que copiarse con dump/restore (no hay `TEMPLATE`).
-4. [ ] **SQL Server** y **SQLite**.
-5. [ ] **MongoDB** (al final): no tiene esquema fijo; habría que versionar validadores e
+3. ~~**MySQL**: `Motor` en `internal/datos/motor/mysql`~~ ✔ (MySQL 8.0)
+   - Lee `information_schema`: tablas, columnas (generadas, `ON UPDATE`, `AUTO_INCREMENT`),
+     llaves, índices (con prefijo, `DESC`, funcionales, `FULLTEXT`), `CHECK`, funciones,
+     procedimientos, vistas y triggers (con su orden, `FOLLOWS`).
+   - Genera UP/DOWN en orden seguro (quita y vuelve a poner las FK de columnas que cambian de tipo).
+   - `GET_LOCK` por base, `DELIMITER` en los scripts, fechas de Marga en UTC.
+   - Como MySQL no deshace DDL (`DDLEnTransaccion() = false`), la CLI ya no promete que una
+     migración fallida se deshizo, y `marga sql` no "prueba" DDL sin `--guardar`.
+   - `verificar` y `adoptar` con base temporal; riesgo con reglas de MySQL.
+   - Pruebas: `tests/integracion/mysql`, `…/migrador/mysql_test.go`, `…/cli/mysql_test.go`
+     (`MARGA_TEST_MYSQL_URL`). En CI corre contra `mysql:8.0`.
+   - Falta: bases por rama (copiar con dump/restore: MySQL no tiene `TEMPLATE`) y probar MariaDB.
+4. ~~**SQL Server**: `Motor` en `internal/datos/motor/sqlserver`~~ ✔ (SQL Server 2017+ y Azure SQL)
+   - Lee `sys.*`: tablas, columnas (IDENTITY con semilla, calculadas y `PERSISTED`, `DEFAULT`),
+     llaves, `UNIQUE`, índices (`INCLUDE`, filtrados, `DESC`, agrupados, columnstore), `CHECK`,
+     funciones escalares y de tabla, procedimientos, vistas (también indexadas) y triggers
+     (también desactivados). Objetos fuera de `dbo` como `esquema.objeto`.
+   - Restricciones sin nombre (SQL Server les inventa uno distinto en cada base): se comparan por
+     su definición y el SQL generado las busca en el catálogo para quitarlas.
+   - Genera UP/DOWN en orden seguro: quita y vuelve a poner índices, llaves, `CHECK`, `DEFAULT` y
+     columnas calculadas que usan una columna que cambia; rehace vistas y funciones dependientes.
+   - Lotes con `GO` (como SSMS y sqlcmd), `XACT_ABORT`, `sp_getapplock` por base, fechas de Marga
+     en UTC, errores con la línea del archivo. El DDL sí se deshace (`DDLEnTransaccion() = true`).
+   - `verificar` y `adoptar` con base temporal; riesgo con reglas de SQL Server (`ONLINE = ON`,
+     `WITH NOCHECK`, `ALTER COLUMN`).
+   - Pruebas: `tests/unit/motor/sqlserver_test.go`, `tests/unit/riesgo/sqlserver_test.go`,
+     `tests/integracion/sqlserver`, `…/migrador/sqlserver_test.go`, `…/cli/sqlserver_test.go`
+     (`MARGA_TEST_SQLSERVER_URL`). En CI corre contra `mssql/server:2022-latest`.
+   - Falta: bases por rama, secuencias, sinónimos, tipos de tabla, tablas temporales y probarlo
+     con SQL Server 2017/2019 y Azure SQL (las pruebas de integración usan 2022).
+5. [ ] **SQLite**.
+6. [ ] **MongoDB** (al final): no tiene esquema fijo; habría que versionar validadores e
        índices, no tablas.
-
-Hoy `marga env probar` ya conecta con MySQL y SQL Server, pero aplicar migraciones, drift,
-commit y adoptar solo funcionan en PostgreSQL.
 
 ### Facilidad de uso en proyectos reales
 
@@ -143,7 +165,7 @@ commit y adoptar solo funcionan en PostgreSQL.
 ### Ramas y entornos
 
 - [ ] `marga checkout` solo existe en proyectos sin git (con git, Marga sigue la rama de git).
-- [ ] Bases por rama solo en PostgreSQL y en entornos personales.
+- [ ] Bases por rama solo en PostgreSQL y en entornos personales (falta MySQL y SQL Server).
 
 ### Editor
 
@@ -170,4 +192,17 @@ marga drift
 marga verificar
 ```
 
-Pruebas automáticas: `make probar` (unitarias) y `make probar-todo` (necesita PostgreSQL).
+Con SQL Server (el de `docker-compose.dev.yml`):
+
+```powershell
+mkdir C:\temp\sqlserver-prueba; cd C:\temp\sqlserver-prueba
+marga init --local
+marga env add dev "sqlserver://sa:Marga_Clave123@localhost:1433?database=tienda&encrypt=disable"
+marga env probar dev
+marga adoptar --simular      # si la base ya tiene tablas
+marga commit "mi cambio"     # o crea tablas a mano en SSMS y deja que Marga escriba la migración
+marga verificar
+```
+
+Pruebas automáticas: `make probar` (unitarias) y `make probar-todo` (necesita PostgreSQL,
+MySQL y SQL Server: `make bd` levanta los tres).

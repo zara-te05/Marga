@@ -55,14 +55,23 @@ func etiquetaDolar(runes []rune, i int) string {
 	return ""
 }
 
+// reGo: una línea con solo GO separa lotes en los scripts de SQL Server.
+var reGo = regexp.MustCompile(`(?im)^[ \t]*GO(?:[ \t]+[0-9]+)?[ \t]*$`)
+
+// reModuloTSQL: un módulo de T-SQL, que va completo (con sus ";") hasta el siguiente GO.
+var reModuloTSQL = regexp.MustCompile(`(?i)^\s*(?:CREATE|ALTER)\s+(?:OR\s+ALTER\s+)?(?:PROC|PROCEDURE|FUNCTION|TRIGGER|VIEW)\b`)
+
 // dividir quita comentarios y separa por ";" respetando cadenas y bloques
-// $$ o $etiqueta$ (pg_get_functiondef escribe $function$).
+// $$ o $etiqueta$ (pg_get_functiondef escribe $function$). En los scripts de SQL
+// Server, una línea GO también cierra la sentencia, y un CREATE PROCEDURE,
+// FUNCTION, TRIGGER o VIEW llega completo hasta el GO siguiente.
 func dividir(sql string) []sentencia {
 	var out []sentencia
 	var b, f strings.Builder
 	linea, inicio := 1, 0
 	enComillas := false
 	dolar := "" // etiqueta del bloque $…$ abierto
+	conGo := reGo.MatchString(sql)
 	runes := []rune(sql)
 	cerrar := func() {
 		t := strings.TrimSpace(b.String())
@@ -75,6 +84,17 @@ func dividir(sql string) []sentencia {
 	}
 	for i := 0; i < len(runes); i++ {
 		r := runes[i]
+		if conGo && !enComillas && dolar == "" && (i == 0 || runes[i-1] == '\n') {
+			fin := i
+			for fin < len(runes) && runes[fin] != '\n' {
+				fin++
+			}
+			if reGo.MatchString(string(runes[i:fin])) {
+				cerrar()
+				i = fin - 1 // el '\n' que sigue cuenta la línea
+				continue
+			}
+		}
 		if r == '\n' {
 			linea++
 		}
@@ -116,6 +136,9 @@ func dividir(sql string) []sentencia {
 				continue
 			}
 		case !enComillas && dolar == "" && r == ';':
+			if conGo && reModuloTSQL.MatchString(b.String()) {
+				break // el cuerpo del módulo sigue hasta el GO
+			}
 			cerrar()
 			continue
 		}
@@ -135,33 +158,35 @@ var espacios = regexp.MustCompile(`\s+`)
 
 func normal(s string) string { return strings.ToUpper(espacios.ReplaceAllString(s, " ")) }
 
-const ident = `"?([A-Z0-9_]+(?:\.[A-Z0-9_]+)?)"?`
+// ident: un nombre, con comillas de PostgreSQL ("x"), acentos de MySQL (`x`) o
+// corchetes de SQL Server ([x], [dbo].[x]).
+const ident = "[\"`\\[]?([A-Z0-9_]+(?:[\"`\\]]?\\.[\"`\\[]?[A-Z0-9_]+)?)[\"`\\]]?"
 
 var (
 	reCreateTable = regexp.MustCompile(`^CREATE (?:UNLOGGED |TEMP |TEMPORARY )?TABLE (?:IF NOT EXISTS )?` + ident)
 	reAlterTable  = regexp.MustCompile(`^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?` + ident)
-	reDropTable   = regexp.MustCompile(`^DROP TABLE (?:IF EXISTS )?([A-Z0-9_.", ]+?)(?: CASCADE| RESTRICT)?$`)
-	reIndex       = regexp.MustCompile(`^CREATE (UNIQUE )?INDEX (CONCURRENTLY )?(?:IF NOT EXISTS )?(?:"?[A-Z0-9_]+"? )?ON (?:ONLY )?` + ident)
+	reDropTable   = regexp.MustCompile("^DROP TABLE (?:IF EXISTS )?([A-Z0-9_.\"`\\[\\], ]+?)(?: CASCADE| RESTRICT)?$")
+	reIndex       = regexp.MustCompile(`^CREATE (UNIQUE )?(?:(?:NON)?CLUSTERED )?(?:COLUMNSTORE )?INDEX (CONCURRENTLY )?(?:IF NOT EXISTS )?(?:["\[]?[A-Z0-9_]+["\]]? )?ON (?:ONLY )?` + ident)
 	reDropIndex   = regexp.MustCompile(`^DROP INDEX (CONCURRENTLY )?`)
 	reInsert      = regexp.MustCompile(`^INSERT INTO ` + ident)
 	reUpdate      = regexp.MustCompile(`^UPDATE (?:ONLY )?` + ident + ` .*SET `)
 	reDelete      = regexp.MustCompile(`^DELETE FROM (?:ONLY )?` + ident)
 	reTruncate    = regexp.MustCompile(`^TRUNCATE (?:TABLE )?(?:ONLY )?` + ident)
-	reDropCol     = regexp.MustCompile(`DROP (?:COLUMN )?(?:IF EXISTS )?"?([A-Z0-9_]+)"?(?: CASCADE| RESTRICT)?(?:,|$)`)
-	reAddColumn   = regexp.MustCompile(`ADD (?:COLUMN )?(?:IF NOT EXISTS )?"?([A-Z0-9_]+)"? ([^,]+)`)
-	reTipo        = regexp.MustCompile(`ALTER (?:COLUMN )?"?([A-Z0-9_]+)"? (?:SET DATA )?TYPE `)
-	reSetNotNull  = regexp.MustCompile(`ALTER (?:COLUMN )?"?([A-Z0-9_]+)"? SET NOT NULL`)
-	reAddFK       = regexp.MustCompile(`ADD (?:CONSTRAINT "?[A-Z0-9_]+"? )?FOREIGN KEY`)
-	reRename      = regexp.MustCompile(`RENAME (?:COLUMN |CONSTRAINT )?(?:"?[A-Z0-9_]+"? )?TO `)
+	reDropCol     = regexp.MustCompile(`DROP (?:COLUMN )?(?:IF EXISTS )?["\[]?([A-Z0-9_]+)["\]]?(?: CASCADE| RESTRICT)?(?:,|$)`)
+	reAddColumn   = regexp.MustCompile(`ADD (?:COLUMN )?(?:IF NOT EXISTS )?["\[]?([A-Z0-9_]+)["\]]? ([^,]+)`)
+	reTipo        = regexp.MustCompile(`ALTER (?:COLUMN )?["\[]?([A-Z0-9_]+)["\]]? (?:SET DATA )?TYPE `)
+	reSetNotNull  = regexp.MustCompile(`ALTER (?:COLUMN )?["\[]?([A-Z0-9_]+)["\]]? SET NOT NULL`)
+	reAddFK       = regexp.MustCompile(`ADD (?:CONSTRAINT ["\[]?[A-Z0-9_]+["\]]? )?FOREIGN KEY`)
+	reRename      = regexp.MustCompile(`RENAME (?:COLUMN |CONSTRAINT )?(?:["\[]?[A-Z0-9_]+["\]]? )?TO `)
 
-	reCreateFuncion = regexp.MustCompile(`^CREATE (?:OR REPLACE )?(?:FUNCTION|PROCEDURE) ` + ident + ` ?\(`)
+	reCreateFuncion = regexp.MustCompile(`^CREATE (?:OR (?:REPLACE|ALTER) )?(?:FUNCTION|PROCEDURE|PROC) ` + ident + `(?: ?\(| |$)`)
 	reAlterFuncion  = regexp.MustCompile(`^ALTER (?:FUNCTION|PROCEDURE|ROUTINE) ` + ident)
-	reDropFuncion   = regexp.MustCompile(`^DROP (FUNCTION|PROCEDURE|ROUTINE) (?:IF EXISTS )?(.+?)( CASCADE| RESTRICT)?$`)
-	reCreateVista   = regexp.MustCompile(`^CREATE (?:OR REPLACE )?(?:TEMP |TEMPORARY )?(?:RECURSIVE )?(MATERIALIZED )?VIEW (?:IF NOT EXISTS )?` + ident)
+	reDropFuncion   = regexp.MustCompile(`^DROP (FUNCTION|PROCEDURE|PROC|ROUTINE) (?:IF EXISTS )?(.+?)( CASCADE| RESTRICT)?$`)
+	reCreateVista   = regexp.MustCompile(`^CREATE (?:OR (?:REPLACE|ALTER) )?(?:TEMP |TEMPORARY )?(?:RECURSIVE )?(MATERIALIZED )?VIEW (?:IF NOT EXISTS )?` + ident)
 	reAlterVista    = regexp.MustCompile(`^(?:ALTER (?:MATERIALIZED )?VIEW (?:IF EXISTS )?|REFRESH MATERIALIZED VIEW (?:CONCURRENTLY )?)` + ident)
-	reDropVista     = regexp.MustCompile(`^DROP (MATERIALIZED )?VIEW (?:IF EXISTS )?([A-Z0-9_.", ]+?)( CASCADE| RESTRICT)?$`)
-	reCreateTrigger = regexp.MustCompile(`^CREATE (?:OR REPLACE )?(?:CONSTRAINT )?TRIGGER "?([A-Z0-9_]+)"? .*? ON (?:ONLY )?` + ident)
-	reDropTrigger   = regexp.MustCompile(`^DROP TRIGGER (?:IF EXISTS )?"?([A-Z0-9_]+)"? ON (?:ONLY )?` + ident + `( CASCADE)?`)
+	reDropVista     = regexp.MustCompile(`^DROP (MATERIALIZED )?VIEW (?:IF EXISTS )?([A-Z0-9_.",\[\] ]+?)( CASCADE| RESTRICT)?$`)
+	reCreateTrigger = regexp.MustCompile(`^CREATE (?:OR (?:REPLACE|ALTER) )?(?:CONSTRAINT )?TRIGGER (?:["\[]?[A-Z0-9_]+["\]]?\.)?["\[]?([A-Z0-9_]+)["\]]?(?: .*?)? ON (?:ONLY )?` + ident)
+	reDropTrigger   = regexp.MustCompile(`^DROP TRIGGER (?:IF EXISTS )?["\[]?([A-Z0-9_]+)["\]]? ON (?:ONLY )?` + ident + `( CASCADE)?`)
 	reCreateTipo    = regexp.MustCompile(`^CREATE TYPE ` + ident)
 	reAlterTipo     = regexp.MustCompile(`^ALTER TYPE ` + ident)
 	reDropTipo      = regexp.MustCompile(`^DROP TYPE (?:IF EXISTS )?([A-Z0-9_.", ]+?)( CASCADE| RESTRICT)?$`)
@@ -204,8 +229,8 @@ func nombresDrop(lista string) []string {
 var noEsColumna = map[string]bool{"DEFAULT": true, "CONSTRAINT": true, "IDENTITY": true, "EXPRESSION": true, "NOT": true}
 
 func limpiar(t string) string {
-	t = strings.ToLower(strings.Trim(t, `" `))
-	return strings.TrimPrefix(t, "public.")
+	t = strings.ToLower(strings.TrimSpace(strings.NewReplacer(`"`, "", "`", "", "[", "", "]", "").Replace(t)))
+	return strings.TrimPrefix(strings.TrimPrefix(t, "public."), "dbo.")
 }
 
 // TablasAfectadas devuelve las tablas que toca el SQL (para detectar conflictos al fusionar ramas).
@@ -297,8 +322,25 @@ func ObjetosAfectados(sql string) []string {
 	return out
 }
 
-// Analizar revisa el UP (y si existe el DOWN) de una migración.
-func Analizar(up, down string) []Hallazgo {
+// Analizar revisa el UP (y si existe el DOWN) de una migración de PostgreSQL.
+func Analizar(up, down string) []Hallazgo { return AnalizarMotor("postgresql", up, down) }
+
+var (
+	reModify = regexp.MustCompile(`(?:MODIFY|CHANGE) (?:COLUMN )?` + "`?" + `([A-Z0-9_]+)` + "`?")
+	reDDLMy  = regexp.MustCompile(`^(?:CREATE|ALTER|DROP|RENAME|TRUNCATE) `)
+	// ALTER COLUMN de SQL Server: "ALTER COLUMN x nvarchar(200) NOT NULL" (sin TYPE ni SET).
+	reAlterColMs = regexp.MustCompile(`ALTER COLUMN ["\[]?([A-Z0-9_]+)["\]]? (.+)$`)
+)
+
+// AnalizarMotor revisa la migración con las reglas de su motor ("postgresql",
+// "mysql" o "sqlserver"; vacío es PostgreSQL). Lo que en PostgreSQL se evita con
+// CONCURRENTLY o NOT VALID en MySQL no existe, y MySQL tiene sus propios riesgos:
+// MODIFY COLUMN reconstruye la tabla y el DDL no se deshace si la migración falla a
+// la mitad. En SQL Server los índices se crean en línea con WITH (ONLINE = ON) y
+// ALTER COLUMN revisa la tabla completa.
+func AnalizarMotor(motor, up, down string) []Hallazgo {
+	mysql := motor == "mysql"
+	ms := motor == "sqlserver"
 	var hs []Hallazgo
 	add := func(s sentencia, nivel, regla, msg, sug string) {
 		hs = append(hs, Hallazgo{Nivel: nivel, Regla: regla, Mensaje: msg, Sugerencia: sug, Linea: s.linea})
@@ -389,7 +431,7 @@ func Analizar(up, down string) []Hallazgo {
 		if (strings.HasPrefix(f, "CREATE FUNCTION") || strings.HasPrefix(f, "CREATE OR REPLACE FUNCTION") ||
 			strings.HasPrefix(f, "CREATE PROCEDURE") || strings.HasPrefix(f, "CREATE OR REPLACE PROCEDURE") ||
 			strings.HasPrefix(f, "ALTER FUNCTION") || strings.HasPrefix(f, "ALTER PROCEDURE")) &&
-			strings.Contains(f, "SECURITY DEFINER") && !strings.Contains(f, "SEARCH_PATH") {
+			!mysql && !ms && strings.Contains(f, "SECURITY DEFINER") && !strings.Contains(f, "SEARCH_PATH") {
 			add(s, "alto", "security-definer-sin-search-path", "Función SECURITY DEFINER sin SET search_path: quien la llame puede crear tablas o funciones con el mismo nombre en otro esquema y ejecutarlas con los permisos del dueño.",
 				"Agrega SET search_path = public, pg_temp a la función.")
 		}
@@ -412,9 +454,18 @@ func Analizar(up, down string) []Hallazgo {
 				"Agrega el comentario -- marga:sin-transaccion al inicio del archivo.")
 		}
 
-		if m := reIndex.FindStringSubmatch(t); m != nil && m[2] == "" && !nuevas[limpiar(m[3])] {
-			add(s, "medio", "indice-bloqueante", "Crear el índice bloquea las escrituras en "+limpiar(m[3])+" mientras se construye.",
-				"Usa CREATE INDEX CONCURRENTLY (con -- marga:sin-transaccion) en tablas grandes.")
+		// MySQL 8 crea índices sin bloquear escrituras (ALGORITHM=INPLACE, LOCK=NONE).
+		if m := reIndex.FindStringSubmatch(t); m != nil && m[2] == "" && !nuevas[limpiar(m[3])] && !mysql {
+			switch {
+			case ms && strings.Contains(strings.ReplaceAll(t, " ", ""), "ONLINE=ON"):
+				// ya se crea en línea
+			case ms:
+				add(s, "medio", "indice-bloqueante", "Crear el índice bloquea las escrituras en "+limpiar(m[3])+" mientras se construye.",
+					"En tablas grandes agrega WITH (ONLINE = ON) (ediciones Enterprise y Developer, y Azure SQL) o hazlo en una ventana de mantenimiento.")
+			default:
+				add(s, "medio", "indice-bloqueante", "Crear el índice bloquea las escrituras en "+limpiar(m[3])+" mientras se construye.",
+					"Usa CREATE INDEX CONCURRENTLY (con -- marga:sin-transaccion) en tablas grandes.")
+			}
 		}
 		if m := reDropIndex.FindStringSubmatch(t); m != nil && m[1] == "" {
 			add(s, "bajo", "drop-index", "Borrar el índice bloquea la tabla brevemente y puede volver lentas algunas consultas.", "")
@@ -439,7 +490,7 @@ func Analizar(up, down string) []Hallazgo {
 		for _, c := range reAddColumn.FindAllStringSubmatch(resto, -1) {
 			def := c[2]
 			if strings.Contains(def, "NOT NULL") && !strings.Contains(def, "DEFAULT") &&
-				!strings.Contains(def, "SERIAL") && !strings.Contains(def, "GENERATED") {
+				!strings.Contains(def, "SERIAL") && !strings.Contains(def, "GENERATED") && !strings.Contains(def, "IDENTITY") {
 				add(s, "alto", "not-null-sin-default", "Agrega "+tabla+"."+strings.ToLower(c[1])+" NOT NULL sin DEFAULT: falla si la tabla ya tiene filas.",
 					"Agrega un DEFAULT, o créala aceptando NULL, llénala y después pon SET NOT NULL.")
 			}
@@ -450,15 +501,52 @@ func Analizar(up, down string) []Hallazgo {
 		if c := reSetNotNull.FindStringSubmatch(resto); c != nil {
 			add(s, "medio", "set-not-null", "SET NOT NULL en "+tabla+"."+strings.ToLower(c[1])+" revisa toda la tabla y falla si hay valores NULL.", "")
 		}
-		if reAddFK.MatchString(resto) && !strings.Contains(resto, "NOT VALID") {
-			add(s, "medio", "fk-validacion", "La llave foránea valida todas las filas de "+tabla+" con la tabla bloqueada.",
-				"Agrégala con NOT VALID y valídala después con VALIDATE CONSTRAINT.")
+		if ms {
+			if c := reAlterColMs.FindStringSubmatch(resto); c != nil {
+				add(s, "medio", "cambio-de-tipo", "ALTER COLUMN en "+tabla+"."+strings.ToLower(c[1])+" revisa (y puede reescribir) toda la tabla y la bloquea mientras tanto.",
+					"En tablas grandes hazlo en una ventana de mantenimiento.")
+				if strings.Contains(c[2], "NOT NULL") {
+					add(s, "medio", "set-not-null", "ALTER COLUMN "+tabla+"."+strings.ToLower(c[1])+" … NOT NULL falla si hay valores NULL.",
+						"Llena antes los NULL con un UPDATE.")
+				}
+			}
+		}
+		if reAddFK.MatchString(resto) && !strings.Contains(resto, "NOT VALID") && !strings.Contains(t, "WITH NOCHECK") {
+			if ms {
+				add(s, "medio", "fk-validacion", "La llave foránea revisa todas las filas de "+tabla+" y la bloquea mientras tanto.",
+					"En tablas grandes puedes agregarla con ALTER TABLE … WITH NOCHECK ADD … y validarla después con WITH CHECK CHECK CONSTRAINT (mientras no se valide, el optimizador no confía en ella).")
+			} else if mysql {
+				add(s, "medio", "fk-validacion", "Agregar la llave foránea copia la tabla "+tabla+" completa y bloquea sus escrituras mientras tanto.",
+					"En tablas grandes hazlo en una ventana de mantenimiento o con una herramienta en línea (gh-ost, pt-online-schema-change).")
+			} else {
+				add(s, "medio", "fk-validacion", "La llave foránea valida todas las filas de "+tabla+" con la tabla bloqueada.",
+					"Agrégala con NOT VALID y valídala después con VALIDATE CONSTRAINT.")
+			}
+		}
+		if mysql {
+			if c := reModify.FindStringSubmatch(resto); c != nil {
+				add(s, "medio", "modifica-columna", "MODIFY COLUMN en "+tabla+"."+strings.ToLower(c[1])+" puede reconstruir la tabla completa y bloquear sus escrituras (si cambia el tipo o el NULL).",
+					"En tablas grandes hazlo en una ventana de mantenimiento o con una herramienta en línea (gh-ost, pt-online-schema-change).")
+			}
 		}
 		if reRename.MatchString(resto) {
 			add(s, "medio", "renombrar", "Renombrar rompe el código que todavía use el nombre anterior.", "Despliega primero el código compatible con ambos nombres.")
 		}
 	}
 
+	if mysql && !sinTx {
+		ddl := 0
+		for _, s := range sentencias {
+			if reDDLMy.MatchString(s.texto) && !strings.HasPrefix(s.texto, "CREATE TABLE") {
+				ddl++
+			}
+		}
+		if ddl > 1 {
+			hs = append(hs, Hallazgo{Nivel: "bajo", Regla: "ddl-sin-transaccion", Linea: 0,
+				Mensaje:    "MySQL no deshace CREATE, ALTER ni DROP: si una sentencia falla, las anteriores ya quedaron aplicadas.",
+				Sugerencia: "Pruébala antes en una base desechable con marga verificar."})
+		}
+	}
 	if strings.TrimSpace(quitarComentarios(down)) == "" {
 		hs = append(hs, Hallazgo{Nivel: "bajo", Regla: "sin-down", Mensaje: "No tiene script DOWN: no se podrá revertir con marga down.", Linea: 0})
 	}

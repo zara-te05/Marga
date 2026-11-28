@@ -34,6 +34,8 @@ internal/
   datos/                bases de datos, archivos y red
     motor/              lo que cambia de un motor a otro (interfaz Motor)
       postgres/         leer el esquema, escribir el SQL de `marga commit`, bloqueos
+      mysql/            lo mismo para MySQL 8 (information_schema, DELIMITER, GET_LOCK)
+      sqlserver/        lo mismo para SQL Server 2017+ (sys.*, lotes con GO, sp_getapplock)
     migrador/           aplica, revierte y detecta drift en la base del usuario
     ramabd/             una base por rama de git
     proyecto/           la carpeta .marga/ y los archivos de migración
@@ -49,7 +51,7 @@ internal/
     web/                páginas, JS y CSS (Tailwind compilado)
 tests/
   unit/                 sin base de datos
-  integracion/          con PostgreSQL (y git)
+  integracion/          con PostgreSQL, MySQL y SQL Server (y git)
   e2e/                  la CLI completa contra un servidor real
   apoyo/                ayudas compartidas por las pruebas
 deploy/                 producción con Docker
@@ -92,14 +94,16 @@ Todas viven en `tests/`, separadas por tipo:
 ```powershell
 go test ./tests/unit/...                        # unitarias, sin base de datos
 
-# integración y e2e: necesitan PostgreSQL (el de docker-compose.dev.yml sirve)
+# integración y e2e: necesitan PostgreSQL, MySQL y SQL Server (los de docker-compose.dev.yml sirven)
 $env:MARGA_TEST_DB_URL = "postgres://marga:marga@localhost:5432/marga?sslmode=disable"
+$env:MARGA_TEST_MYSQL_URL = "mysql://root:marga@127.0.0.1:3306/mysql"   # pruebas del motor de MySQL
+$env:MARGA_TEST_SQLSERVER_URL = "sqlserver://sa:Marga_Clave123@127.0.0.1:1433?database=master&encrypt=disable"   # SQL Server
 go test -count=1 ./tests/integracion/...
 go test -count=1 ./tests/e2e/...
 go test -count=1 ./...                          # todo
 ```
 
-Sin `MARGA_TEST_DB_URL`, las que necesitan PostgreSQL se saltan; cada una crea su propia base temporal
+Sin `MARGA_TEST_DB_URL` (o `MARGA_TEST_MYSQL_URL`, `MARGA_TEST_SQLSERVER_URL`), las que necesitan esa base se saltan; cada una crea su propia base temporal
 y la borra al terminar (el usuario necesita permiso `CREATEDB`). En Linux/macOS: `make probar`,
 `make probar-integracion`, `make probar-e2e` o `make probar-todo`. El CI (`.github/workflows/ci.yml`)
 corre las tres en cada push y pull request.

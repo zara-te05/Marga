@@ -72,7 +72,11 @@ func aplicarRepetibles(ctx context.Context, c *cobra.Command, p *proyecto.Proyec
 		linea(c, "  %s %s %s", sAcento.Render("↻"), relleno(relRepetible(p, s.Archivo), 40), sTenue.Render(fmt.Sprintf("%s · %dms", que, d.Milliseconds())))
 	})
 	if err != nil {
-		return sugerencia.Nuevof("corrige el archivo que falló (el error está arriba) y repite marga up", "se aplicaron %d de %d objetos repetibles; el que falló se deshizo", hechos, len(scripts))
+		que := "el que falló se deshizo"
+		if !m.DDLSeDeshace() {
+			que = "el que falló pudo quedar a medias (revísalo con marga drift)"
+		}
+		return sugerencia.Nuevof("corrige el archivo que falló (el error está arriba) y repite marga up", "se aplicaron %d de %d objetos repetibles; %s", hechos, len(scripts), que)
 	}
 	linea(c, "%s %s", sAcento.Render("✓"), plural(hechos, "objeto repetible aplicado", "objetos repetibles aplicados"))
 	return nil
@@ -236,7 +240,11 @@ Cada seed se ejecuta una sola vez por base. Si lo editas, no se repite solo
 			linea(c, "  %s %s %s", sAcento.Render("✓"), relleno(s.Archivo, 40), sTenue.Render(fmt.Sprintf("%dms", d.Milliseconds())))
 		})
 		if err != nil {
-			return sugerencia.Nuevof("corrige el seed que falló (el error está arriba) y repite marga seed", "se cargaron %d de %d; el que falló se deshizo", n, len(correr))
+			que := "el que falló se deshizo"
+			if !m.DDLSeDeshace() {
+				que = "los datos del que falló se deshicieron (si creaba o cambiaba tablas, eso sí quedó)"
+			}
+			return sugerencia.Nuevof("corrige el seed que falló (el error está arriba) y repite marga seed", "se cargaron %d de %d; %s", n, len(correr), que)
 		}
 		linea(c, "%s %s", sAcento.Render("✓"), plural(n, "seed cargado", "seeds cargados"))
 		return nil
@@ -256,7 +264,10 @@ var sqlCmd = &cobra.Command{
 	Short: "Prueba SQL en tu base sin compromiso (al terminar se deshace)",
 	Long: `Ejecuta SQL en la base del entorno (en dev, la de tu rama) y muestra el resultado.
 Todo corre en una transacción que al final se DESHACE: puedes probar un ALTER, un
-INSERT o un DELETE y ver qué pasaría sin cambiar nada.
+INSERT o un DELETE y ver qué pasaría sin cambiar nada. (En MySQL un CREATE, ALTER
+o DROP no se puede deshacer: ahí solo se prueban consultas y cambios de datos, y
+para cambiar tablas hace falta --guardar. En SQL Server sí se deshacen, y las
+líneas GO separan lotes, como en SSMS.)
 
 Con --guardar los cambios se quedan. Si cambiaste tablas, conviértelos en una
 migración con marga commit (si no, aparecen como drift).
@@ -320,7 +331,11 @@ tablas, columnas y palabras clave, \d lista los objetos, \d NOMBRE muestra su DD
 			// Entrada redirigida (un archivo o una tubería): sin editor, línea por línea.
 			return Consola(c, os.Stdin, correr)
 		}
-		linea(c, "SQL en %s (%s). Termina con ; · \\? ayuda · \\q para salir", sNegri.Render(donde), modo)
+		fin := "Termina con ;"
+		if m.Motor().Nombre() == "sqlserver" {
+			fin = "Termina con ; o con una línea GO"
+		}
+		linea(c, "SQL en %s (%s). %s · \\? ayuda · \\q para salir", sNegri.Render(donde), modo, fin)
 		return consolaInteractiva(c, func() (esquema.Esquema, error) { return m.EsquemaReal(ctx) }, correr)
 	},
 }
@@ -344,7 +359,7 @@ func Consola(c *cobra.Command, in io.Reader, correr func(string) error) error {
 			return nil
 		}
 		buf.WriteString(l + "\n")
-		if strings.HasSuffix(strings.TrimSpace(l), ";") {
+		if FinDeSentencia(buf.String()) {
 			if err := correr(buf.String()); err != nil {
 				linea(c, "%s %v", sError.Render("✗"), err)
 			}
@@ -361,7 +376,7 @@ func soloConsultas(texto string) bool {
 	for _, s := range strings.Split(texto, ";") {
 		var palabra string
 		for _, l := range strings.Split(s, "\n") {
-			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "--") {
+			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "--") && !reLineaGo.MatchString(l) {
 				palabra = strings.ToUpper(strings.Fields(l)[0])
 				break
 			}

@@ -2,16 +2,15 @@ package cli
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/zara-te05/Marga/internal/datos/migrador"
+	"github.com/zara-te05/Marga/internal/datos/motor"
 	"github.com/zara-te05/Marga/internal/datos/proyecto"
-	"github.com/zara-te05/Marga/internal/datos/ramabd"
 	"github.com/zara-te05/Marga/internal/modelos/esquema"
 	"github.com/zara-te05/Marga/internal/modelos/sugerencia"
 )
@@ -38,10 +37,16 @@ var verificarCmd = &cobra.Command{
 Al terminar borra la base. Si algo falla, sale con error: úsalo en CI en cada PR.
 
 La base se crea en el servidor de --url, de $MARGA_VERIFICAR_URL o del entorno
-(dev por defecto). El usuario necesita permiso para crear bases (CREATEDB).`,
+(dev por defecto). El usuario necesita permiso para crear bases (en PostgreSQL,
+CREATEDB; en MySQL, CREATE y DROP; en SQL Server, el rol dbcreator).
+
+Con MySQL el paso 2 es todavía más importante: como MySQL no deshace el DDL con
+ROLLBACK, un DOWN que falla deja la base a medias en producción.`,
 	Example: `  marga verificar
   marga verificar --seeds
-  marga verificar --url "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"`,
+  marga verificar --url "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"
+  marga verificar --url "mysql://root:clave@localhost:3306/mysql"
+  marga verificar --url "sqlserver://sa:Clave123@localhost:1433?database=master"`,
 	Args: cobra.NoArgs,
 	RunE: func(c *cobra.Command, args []string) error {
 		ctx := context.Background()
@@ -63,38 +68,33 @@ La base se crea en el servidor de --url, de $MARGA_VERIFICAR_URL o del entorno
 				return err
 			}
 		}
-		servidor, err := servidorParaVerificar(p)
+		servidor, nombreMotor, err := servidorParaVerificar(p)
 		if err != nil {
 			return err
 		}
-		admin, err := ramabd.AbrirAdmin(ctx, servidor)
+		mot, err := motor.De(nombreMotor)
 		if err != nil {
 			return err
 		}
-		defer admin.Close()
-
-		b := make([]byte, 4)
-		_, _ = rand.Read(b)
-		nombreBD := "marga_verificar_" + hex.EncodeToString(b)
-		if err := admin.CrearVacia(ctx, nombreBD, "(verificar)"); err != nil {
-			return sugerencia.Con(err, "dale permiso al usuario (ALTER USER <usuario> CREATEDB;) o usa --url con otro usuario")
+		temp, ok := mot.(motor.ConTemporales)
+		if !ok {
+			return sugerencia.Nuevof("marga verificar --url con un servidor de "+strings.Join(motor.Soportados(), " o "), "verificar todavía no funciona con %s", nombreMotor)
 		}
-		base, _ := ramabd.BaseDeURL(servidor)
+		nombreBD, u, fin, err := temp.BaseTemporal(ctx, servidor, "marga_verificar_")
+		if err != nil {
+			return sugerencia.Con(err, "dale permiso al usuario para crear bases o usa --url con otro usuario")
+		}
 		defer func() {
 			if verificarFlags.conservar {
-				u, _ := ramabd.ConBase(servidor, nombreBD)
+				_ = fin(false)
 				linea(c, "%s", sTenue.Render("La base se conservó: "+proyecto.Entorno{URL: u}.URLOculta()))
 				return
 			}
-			if err := admin.Borrar(context.Background(), nombreBD, base, true); err != nil {
+			if err := fin(true); err != nil {
 				linea(c, "%s no se pudo borrar la base temporal %s: %v", sAviso.Render("!"), nombreBD, err)
 			}
 		}()
-		u, err := ramabd.ConBase(servidor, nombreBD)
-		if err != nil {
-			return err
-		}
-		m, err := migrador.Abrir(ctx, proyecto.Entorno{URL: u, Motor: "postgresql"})
+		m, err := migrador.Abrir(ctx, proyecto.Entorno{URL: u, Motor: nombreMotor})
 		if err != nil {
 			return err
 		}
@@ -116,26 +116,31 @@ La base se crea en el servidor de --url, de $MARGA_VERIFICAR_URL o del entorno
 	},
 }
 
-// servidorParaVerificar: dónde crear la base temporal.
-func servidorParaVerificar(p *proyecto.Proyecto) (string, error) {
-	if verificarFlags.url != "" {
-		return verificarFlags.url, nil
+// servidorParaVerificar: dónde crear la base temporal y con qué motor. Con --url (o
+// $MARGA_VERIFICAR_URL) el motor sale de la forma de la cadena; si no se reconoce,
+// es el del proyecto.
+func servidorParaVerificar(p *proyecto.Proyecto) (string, string, error) {
+	u := verificarFlags.url
+	if u == "" {
+		u = os.Getenv("MARGA_VERIFICAR_URL")
 	}
-	if u := os.Getenv("MARGA_VERIFICAR_URL"); u != "" {
-		return u, nil
+	if u != "" {
+		m := motorDeURL(u)
+		if m == "" {
+			m = p.Config.Motor
+		}
+		return u, m, nil
 	}
 	nombre, err := entornoPersonalPorDefecto(p, verificarFlags.env)
 	if err != nil {
-		return "", sugerencia.Con(err, "marga verificar --url \"postgres://usuario:clave@localhost:5432/postgres\" (un servidor donde pueda crear bases temporales)")
+		return "", "", sugerencia.Con(err, "marga verificar --url \"postgres://usuario:clave@localhost:5432/postgres\" (un servidor donde pueda crear bases temporales)")
 	}
 	_, e, err := p.Entorno(nombre)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if e.Motor != "" && e.Motor != "postgresql" {
-		return "", sugerencia.Nuevof("marga verificar --url con un servidor de PostgreSQL", "verificar solo funciona con PostgreSQL (%s es %s)", nombre, e.Motor)
-	}
-	return e.URLReal()
+	real, err := e.URLReal()
+	return real, e.Motor, err
 }
 
 type verificacion struct {
@@ -277,7 +282,7 @@ func archivosDe(ss []proyecto.Script) []string {
 }
 
 func init() {
-	verificarCmd.Flags().StringVar(&verificarFlags.url, "url", "", "servidor de PostgreSQL donde crear la base temporal")
+	verificarCmd.Flags().StringVar(&verificarFlags.url, "url", "", "servidor (PostgreSQL, MySQL o SQL Server) donde crear la base temporal")
 	verificarCmd.Flags().StringVarP(&verificarFlags.env, "env", "e", "", "usa el servidor de este entorno (por defecto dev)")
 	verificarCmd.Flags().BoolVar(&verificarFlags.seeds, "seeds", false, "también carga los datos de prueba (seeds/)")
 	verificarCmd.Flags().BoolVar(&verificarFlags.permitirSinDown, "permitir-sin-down", false, "no falla si una migración no tiene DOWN")

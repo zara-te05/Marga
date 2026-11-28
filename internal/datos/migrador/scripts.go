@@ -16,17 +16,6 @@ const (
 	TipoSeed      = "seed"
 )
 
-// marga_scripts recuerda qué versión (checksum) de cada repetible y seed se aplicó.
-const ddlScripts = `
-CREATE TABLE IF NOT EXISTS marga_scripts (
-    tipo         VARCHAR(16) NOT NULL,
-    archivo      TEXT        NOT NULL,
-    checksum     CHAR(64)    NOT NULL,
-    aplicado_en  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    aplicado_por TEXT        NOT NULL,
-    PRIMARY KEY (tipo, archivo)
-)`
-
 type ScriptAplicado struct {
 	Archivo     string
 	Checksum    string
@@ -37,11 +26,10 @@ type ScriptAplicado struct {
 // Scripts devuelve lo aplicado de un tipo, por archivo.
 func (m *Migrador) Scripts(ctx context.Context, tipo string) (map[string]ScriptAplicado, error) {
 	out := map[string]ScriptAplicado{}
-	var existe bool
-	if err := m.db.QueryRowContext(ctx, `SELECT to_regclass('marga_scripts') IS NOT NULL`).Scan(&existe); err != nil || !existe {
+	if existe, err := m.mot.ExisteTabla(ctx, m.db, "marga_scripts"); err != nil || !existe {
 		return out, err
 	}
-	rows, err := m.db.QueryContext(ctx, `SELECT archivo, checksum, aplicado_en, aplicado_por FROM marga_scripts WHERE tipo = $1`, tipo)
+	rows, err := m.db.QueryContext(ctx, m.mot.SQL(`SELECT archivo, checksum, aplicado_en, aplicado_por FROM marga_scripts WHERE tipo = $1`), tipo)
 	if err != nil {
 		return nil, err
 	}
@@ -105,18 +93,18 @@ func (m *Migrador) AplicarScripts(ctx context.Context, tipo string, scripts []pr
 		return err
 	}
 	defer m.liberar(conn)
-	if err := asegurarTablas(ctx, conn); err != nil {
+	if err := m.asegurarTablas(ctx, conn); err != nil {
 		return err
 	}
 	for _, s := range scripts {
 		inicio := time.Now()
 		sinTx := strings.Contains(s.SQL, "marga:sin-transaccion")
-		err := ejecutar(ctx, conn, sinTx, s.SQL, func(q execer) error {
-			if _, err := q.ExecContext(ctx, `
-				INSERT INTO marga_scripts (tipo, archivo, checksum, aplicado_por) VALUES ($1, $2, $3, $4)
-				ON CONFLICT (tipo, archivo) DO UPDATE SET checksum = EXCLUDED.checksum,
-				    aplicado_en = now(), aplicado_por = EXCLUDED.aplicado_por`,
-				tipo, s.Archivo, s.Checksum, autor); err != nil {
+		err := m.ejecutar(ctx, conn, sinTx, s.SQL, func(q execer) error {
+			if err := m.guardar(ctx, q,
+				`UPDATE marga_scripts SET checksum = $1, aplicado_en = CURRENT_TIMESTAMP, aplicado_por = $2 WHERE tipo = $3 AND archivo = $4`,
+				[]any{s.Checksum, autor, tipo, s.Archivo},
+				`INSERT INTO marga_scripts (tipo, archivo, checksum, aplicado_por) VALUES ($1, $2, $3, $4)`,
+				[]any{tipo, s.Archivo, s.Checksum, autor}); err != nil {
 				return err
 			}
 			if lineaBase {
@@ -126,7 +114,7 @@ func (m *Migrador) AplicarScripts(ctx context.Context, tipo string, scripts []pr
 			return nil
 		})
 		if err != nil {
-			err = explicar(err, s.SQL)
+			err = m.explicar(err, s.SQL)
 		}
 		if ev != nil {
 			ev(s, time.Since(inicio), err)
@@ -141,7 +129,7 @@ func (m *Migrador) AplicarScripts(ctx context.Context, tipo string, scripts []pr
 // OlvidarScripts quita del registro scripts cuyo archivo ya no existe.
 func (m *Migrador) OlvidarScripts(ctx context.Context, tipo string, archivos []string) error {
 	for _, a := range archivos {
-		if _, err := m.db.ExecContext(ctx, `DELETE FROM marga_scripts WHERE tipo = $1 AND archivo = $2`, tipo, a); err != nil {
+		if _, err := m.db.ExecContext(ctx, m.mot.SQL(`DELETE FROM marga_scripts WHERE tipo = $1 AND archivo = $2`), tipo, a); err != nil {
 			return err
 		}
 	}
@@ -158,19 +146,59 @@ type Resultado struct {
 	Total    int
 }
 
+// conLotes: un motor cuyo SQL suelto se manda por lotes (SQL Server, con GO).
+type conLotes interface {
+	LotesConsulta(script string) (textos []string, lineas []int)
+	ErrorEnLote(err error, texto string, linea int) error
+}
+
 // Consultar ejecuta SQL suelto (una o varias sentencias) en una transacción.
 // Con guardar=false la deshace al final: ves el resultado sin cambiar la base.
+// En SQL Server, las líneas GO separan lotes que se mandan uno por uno (dentro de
+// la misma transacción).
 func (m *Migrador) Consultar(ctx context.Context, sqlText string, guardar bool, limite int) ([]Resultado, error) {
+	if !guardar && !m.mot.DDLEnTransaccion() && cambiaEsquema(sqlText) {
+		// En MySQL un CREATE, ALTER o DROP confirma la transacción: "probarlo y
+		// deshacerlo" lo dejaría aplicado de verdad.
+		return nil, fmt.Errorf("%s no puede deshacer CREATE, ALTER ni DROP, así que no se pueden probar sin guardarlos: usa --guardar (y luego marga commit), o pruébalos en una base desechable", m.NombreMotor())
+	}
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	// Sin parámetros, lib/pq usa el protocolo simple: acepta varias sentencias
-	// y devuelve un conjunto de resultados por cada una.
+	// Sin parámetros, los drivers aceptan varias sentencias (lib/pq con el
+	// protocolo simple; MySQL con multiStatements; SQL Server, un lote) y
+	// devuelven un conjunto de resultados por cada una.
+	textos, lineas := []string{sqlText}, []int{1}
+	cl, porLotes := m.mot.(conLotes)
+	if porLotes {
+		textos, lineas = cl.LotesConsulta(sqlText)
+	}
+	var out []Resultado
+	for i, texto := range textos {
+		res, err := leerResultados(ctx, tx, texto, limite)
+		if err != nil {
+			if porLotes {
+				err = cl.ErrorEnLote(err, texto, lineas[i])
+			}
+			return nil, m.explicar(err, sqlText)
+		}
+		out = append(out, res...)
+	}
+	if guardar {
+		if err := tx.Commit(); err != nil {
+			return nil, m.explicar(err, sqlText)
+		}
+	}
+	return out, nil
+}
+
+// leerResultados ejecuta un texto y junta todos los conjuntos de resultados que devuelva.
+func leerResultados(ctx context.Context, tx *sql.Tx, sqlText string, limite int) ([]Resultado, error) {
 	rows, err := tx.QueryContext(ctx, sqlText)
 	if err != nil {
-		return nil, explicar(err, sqlText)
+		return nil, err
 	}
 	var out []Resultado
 	for {
@@ -209,14 +237,9 @@ func (m *Migrador) Consultar(ctx context.Context, sqlText string, guardar bool, 
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, explicar(err, sqlText)
+		return nil, err
 	}
 	rows.Close()
-	if guardar {
-		if err := tx.Commit(); err != nil {
-			return nil, explicar(err, sqlText)
-		}
-	}
 	return out, nil
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/zara-te05/Marga/internal/vistas/terminal"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -216,10 +217,48 @@ func nuevoEditorSQL(inicial string, historial, nombres []string) editorSQL {
 
 func (m editorSQL) Init() tea.Cmd { return nil }
 
-// Completo: la sentencia ya se puede ejecutar.
+// Completo: la sentencia ya se puede ejecutar (o es una orden de la Consola).
 func Completo(s string) bool {
 	t := strings.TrimSpace(s)
-	return strings.HasSuffix(t, ";") || strings.HasPrefix(t, `\`) || t == "salir" || t == "exit" || t == "quit"
+	return FinDeSentencia(s) || strings.HasPrefix(t, `\`) || t == "salir" || t == "exit" || t == "quit"
+}
+
+var (
+	reLineaGo = regexp.MustCompile(`(?i)^\s*GO(?:\s+[0-9]+)?\s*$`)
+	// reBloque: lo que abre o cierra un bloque BEGIN … END (y CASE … END).
+	reBloque = regexp.MustCompile(`(?i)\b(BEGIN|CASE|END)\b(\s+(?:TRAN|TRANSACTION|DISTRIBUTED|DIALOG|CONVERSATION)\b)?`)
+	// Cadenas y comentarios: no cuentan para los bloques.
+	reSinTexto = regexp.MustCompile(`(?s)'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/`)
+)
+
+// FinDeSentencia: el SQL termina en ";" (y no queda abierto un BEGIN … END, como
+// en el cuerpo de un procedimiento de SQL Server), o su última línea es GO.
+func FinDeSentencia(s string) bool {
+	t := strings.TrimSpace(s)
+	if t == "" {
+		return false
+	}
+	lineas := strings.Split(t, "\n")
+	if reLineaGo.MatchString(lineas[len(lineas)-1]) {
+		return true
+	}
+	return strings.HasSuffix(t, ";") && bloquesAbiertos(t) <= 0
+}
+
+// bloquesAbiertos cuenta BEGIN y CASE sin su END (BEGIN TRAN no abre un bloque).
+func bloquesAbiertos(s string) int {
+	n := 0
+	for _, m := range reBloque.FindAllStringSubmatch(reSinTexto.ReplaceAllString(s, " "), -1) {
+		switch strings.ToUpper(m[1]) {
+		case "BEGIN", "CASE":
+			if m[2] == "" {
+				n++
+			}
+		case "END":
+			n--
+		}
+	}
+	return n
 }
 
 // palabraAntesDelCursor devuelve el identificador que termina en el cursor.
@@ -360,6 +399,7 @@ func leerSentencia(inicial string, historial, nombres []string) (string, bool, e
 // ---------------------------------------------------------------- la Consola
 
 const ayudaConsolaSQL = `  SQL terminado en ;          se ejecuta (Enter); sin ; Enter agrega una línea
+  GO (sola en su línea)       también ejecuta (SQL Server): para procedimientos y triggers con ; adentro
   ↑ ↓                         historial (se guarda entre sesiones)
   Tab                         completa tablas, columnas, vistas, funciones y palabras clave
   Ctrl+C                      borra lo escrito (con la línea vacía, sale)

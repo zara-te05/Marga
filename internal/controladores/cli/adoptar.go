@@ -2,16 +2,13 @@ package cli
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/zara-te05/Marga/internal/datos/motor"
 	"github.com/zara-te05/Marga/internal/datos/proyecto"
-	"github.com/zara-te05/Marga/internal/datos/ramabd"
 	"github.com/zara-te05/Marga/internal/modelos/esquema"
 	"github.com/zara-te05/Marga/internal/modelos/riesgo"
 	"github.com/zara-te05/Marga/internal/modelos/sugerencia"
@@ -36,7 +33,9 @@ todos modos).
 
 Incluye lo que el esquema necesita aunque Marga no lo siga como objeto: los
 esquemas distintos de public, las extensiones (CREATE EXTENSION IF NOT EXISTS) y
-las secuencias sueltas. El usuario de la conexión necesita permiso CREATEDB.`,
+las secuencias sueltas. El usuario de la conexión necesita permiso para crear
+bases (en PostgreSQL, CREATEDB; en MySQL, CREATE y DROP; en SQL Server, el rol
+dbcreator). En SQL Server también crea los esquemas distintos de dbo.`,
 	Example: `  marga adoptar
   marga adoptar --env dev "esquema de la API de ventas"
   marga adoptar --simular`,
@@ -93,7 +92,7 @@ las secuencias sueltas. El usuario de la conexión necesita permiso CREATEDB.`,
 
 		donde := e.Base
 		if u, err := e.URLReal(); err == nil && donde == "" {
-			donde, _ = ramabd.BaseDeURL(u)
+			donde = baseDeCadena(u)
 		}
 		linea(c, "Adoptando %s (base %s): %s", sNegri.Render(nombre), donde, resumenEsquema(real))
 		for _, s := range prep {
@@ -129,7 +128,7 @@ las secuencias sueltas. El usuario de la conexión necesita permiso CREATEDB.`,
 		id := version + "_" + nombreMig
 		up := fmt.Sprintf("-- Migración %s: %s\n-- Generada por `marga adoptar` a partir de %s: crea desde cero el esquema que ya existía.\n\n%s", version, desc, nombre, gen.Up)
 		down := fmt.Sprintf("-- Reversión de %s: %s (borra todo el esquema)\n\n%s", version, desc, gen.Down)
-		mostrarRiesgo(c, id, riesgo.Analizar(up, down), false)
+		mostrarRiesgo(c, id, riesgo.AnalizarMotor(mot.Nombre(), up, down), false)
 		if adoptarFlags.simular {
 			linea(c, "%s", sTenue.Render("(simulación: no se escribió ni registró nada)"))
 			return nil
@@ -194,32 +193,28 @@ func comprobarAdopcion(ctx context.Context, e proyecto.Entorno, mot motor.Motor,
 	if err != nil {
 		return nil, err
 	}
-	admin, err := ramabd.AbrirAdmin(ctx, url)
+	temp, ok := mot.(motor.ConTemporales)
+	if !ok {
+		return nil, fmt.Errorf("marga adoptar todavía no puede comprobar en %s", mot.Nombre())
+	}
+	_, u, fin, err := temp.BaseTemporal(ctx, url, "marga_adoptar_")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("no se pudo crear la base temporal para comprobar: %w", err)
 	}
-	defer admin.Close()
-	b := make([]byte, 4)
-	_, _ = rand.Read(b)
-	nombreBD := "marga_adoptar_" + hex.EncodeToString(b)
-	if err := admin.CrearVacia(ctx, nombreBD, "(adoptar)"); err != nil {
-		return nil, fmt.Errorf("no se pudo crear la base temporal para comprobar: %w (el usuario necesita permiso CREATEDB)", err)
-	}
-	origen, _ := ramabd.BaseDeURL(url)
-	defer admin.Borrar(context.Background(), nombreBD, origen, true)
+	defer fin(true)
 
-	u, err := ramabd.ConBase(url, nombreBD)
+	dsn, err := mot.Conexion(u)
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open(mot.Driver(), u)
+	db, err := sql.Open(mot.Driver(), dsn)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 
-	if _, err := db.ExecContext(ctx, gen.Up); err != nil {
-		return []string{"el UP falla en una base vacía: " + err.Error()}, nil
+	if err := mot.Ejecutar(ctx, db, gen.Up); err != nil {
+		return []string{"el UP falla en una base vacía: " + mot.Explicar(err, gen.Up).Error()}, nil
 	}
 	copia, err := mot.Leer(ctx, db)
 	if err != nil {
@@ -229,8 +224,8 @@ func comprobarAdopcion(ctx context.Context, e proyecto.Entorno, mot motor.Motor,
 	for _, d := range esquema.Comparar(original, copia) {
 		problemas = append(problemas, "la copia difiere: "+d)
 	}
-	if _, err := db.ExecContext(ctx, gen.Down); err != nil {
-		return append(problemas, "el DOWN falla: "+err.Error()), nil
+	if err := mot.Ejecutar(ctx, db, gen.Down); err != nil {
+		return append(problemas, "el DOWN falla: "+mot.Explicar(err, gen.Down).Error()), nil
 	}
 	despues, err := mot.Leer(ctx, db)
 	if err != nil {
