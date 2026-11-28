@@ -444,6 +444,13 @@ func (g *generador) sentencias(a, b esquema.Esquema) ([]string, []string) {
 		}
 	}
 
+	// SQL Server resuelve las columnas de un CHECK al compilar el lote: si usa una
+	// columna que este mismo script agrega, falla con "Invalid column name". Por eso los
+	// CHECK van en un lote aparte (los índices y las llaves no tienen ese problema).
+	if len(ponerChecks) > 0 {
+		ponerChecks = append([]string{"GO"}, ponerChecks...)
+	}
+
 	var todo []string
 	for _, grupo := range [][]string{
 		quitarTriggers, quitarModulos, quitarFKs, quitarChecks, quitarIdx, quitarPKs, quitarDefaults,
