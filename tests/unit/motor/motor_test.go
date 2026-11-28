@@ -15,8 +15,19 @@ func TestElegirMotor(t *testing.T) {
 			t.Fatalf("%q: %v %v", n, m, err)
 		}
 	}
-	_, err := motor.De("mysql")
-	if err == nil || !strings.Contains(err.Error(), "todavía no está soportado") || !strings.Contains(err.Error(), "postgresql") {
+	my, err := motor.De("mysql")
+	if err != nil || my.Nombre() != "mysql" || my.Driver() != "mysql" || my.DDLEnTransaccion() {
+		t.Fatalf("mysql: %v %v", my, err)
+	}
+	ms, err := motor.De("sqlserver")
+	if err != nil || ms.Nombre() != "sqlserver" || ms.Driver() != "sqlserver" || !ms.DDLEnTransaccion() {
+		t.Fatalf("sqlserver: %v %v", ms, err)
+	}
+	if _, ok := ms.(motor.ConTemporales); !ok {
+		t.Fatal("sqlserver debe crear bases temporales (verificar, adoptar)")
+	}
+	_, err = motor.De("sqlite")
+	if err == nil || !strings.Contains(err.Error(), "todavía no está soportado") || !strings.Contains(err.Error(), "mysql, postgresql, sqlserver") {
 		t.Fatalf("un motor sin implementar debe decir cuáles hay: %v", err)
 	}
 	// El DDL sale del dialecto del motor.
