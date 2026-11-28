@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   pruebas:
-    name: Pruebas (con PostgreSQL)
+    name: Pruebas (con PostgreSQL, MySQL y SQL Server)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -24,8 +24,33 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: marga
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pmarga --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Marga_Clave123
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Marga_Clave123 -Q 'SELECT 1' -b"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
     env:
       MARGA_TEST_DB_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      MARGA_TEST_MYSQL_URL: mysql://root:marga@127.0.0.1:3306/mysql
+      MARGA_TEST_SQLSERVER_URL: sqlserver://sa:Marga_Clave123@127.0.0.1:1433?database=master&encrypt=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

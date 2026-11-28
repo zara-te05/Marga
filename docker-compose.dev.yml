@@ -1,4 +1,5 @@
-# PostgreSQL para desarrollo (no es para producción: para eso está deploy/).
+# PostgreSQL (y MySQL y SQL Server, para probar sus motores) para desarrollo.
+# No es para producción: para eso está deploy/.
 #   docker compose -f docker-compose.dev.yml up -d
 # Después: go run ./cmd/marga-server -seed   →   http://localhost:8080
 services:
@@ -18,5 +19,41 @@ services:
       interval: 5s
       retries: 10
 
+  # Para las pruebas del motor de MySQL:
+  #   MARGA_TEST_MYSQL_URL=mysql://root:marga@localhost:3306/mysql
+  mysql:
+    image: mysql:8.0
+    container_name: marga-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: marga
+    ports:
+      - "3306:3306"
+    volumes:
+      - marga-mysqldata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -pmarga --silent"]
+      interval: 5s
+      retries: 20
+
+  # Para las pruebas del motor de SQL Server:
+  #   MARGA_TEST_SQLSERVER_URL="sqlserver://sa:Marga_Clave123@localhost:1433?database=master&encrypt=disable"
+  # (la imagen es para x86-64; en Mac con Apple Silicon necesita la emulación de Docker Desktop)
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: marga-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: Marga_Clave123
+    ports:
+      - "1433:1433"
+    volumes:
+      - marga-mssqldata:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Marga_Clave123 -Q 'SELECT 1' -b"]
+      interval: 10s
+      retries: 20
+
 volumes:
   marga-pgdata:
+  marga-mysqldata:
+  marga-mssqldata:
