@@ -131,6 +131,7 @@ hacer. Los más comunes al empezar:
 
 - `marga commit "descripción"`: cambia la base con tu herramienta de siempre y Marga
   escribe la migración por ti ([CLI](cli.md#marga-commit-la-migración-se-escribe-sola)).
+- `marga desktop`: la app, con editor de SQL, el estado de tus bases y tus cambios.
 - `marga ui`: el panel con entornos, migraciones, drift y riesgo.
 - Para compartir el historial y ver los entornos en la web, levanta un servidor
   ([servidor](servidor.md)) y vincula el proyecto con `marga login` y `marga link --repo ID`.

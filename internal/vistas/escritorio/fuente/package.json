@@ -1,0 +1,19 @@
+{
+  "name": "marga-escritorio",
+  "private": true,
+  "description": "Solo para regenerar ../editor.js (CodeMirror empaquetado). Para compilar Go no hace falta Node.",
+  "scripts": {
+    "editor": "esbuild editor.js --bundle --format=esm --minify --target=es2022 --charset=utf8 --legal-comments=none --outfile=../editor.js"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-sql": "6.10.0",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.5",
+    "@lezer/highlight": "1.2.3",
+    "esbuild": "0.28.2"
+  }
+}

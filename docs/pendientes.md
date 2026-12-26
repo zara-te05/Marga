@@ -49,6 +49,14 @@ Crear, trabajar, decidir y destruir siempre. Lo que se sube es la migración, no
 - [x] Que la web revise los objetos repetibles (`sql/`) y se apliquen en entornos con aprobación.
 - [x] Pruebas e2e de la web en un navegador (`tests/web`).
 
+## App de escritorio
+
+- [x] `marga desktop`: bases, editor de SQL y cambios, en una ventana del navegador en modo app.
+- [ ] Sandboxes: crear, probar, aceptar y descartar con botones.
+- [ ] Diagrama del esquema de la base local.
+- [ ] `push`, `pull` y sesión del servidor.
+- [ ] Ventana nativa con Wails (necesita una Mac para compilar la de macOS).
+
 ## 6. Calidad y CI
 
 - [x] Pruebas unitarias en Windows en el CI (en macOS solo se compila).

@@ -27,6 +27,7 @@ Flujo típico:
   marga down                    revierte la última
   marga login / push / pull / log   sincroniza con el servidor
   marga ui                      panel interactivo: entornos, migraciones, drift y riesgo
+  marga desktop                 la app: bases, editor de SQL y cambios en una ventana
   marga sql                     Consola de SQL en tu base (se deshace al salir)
 
 Con git, Marga sigue la rama actual: en dev cada rama tiene su propia base (marga ramas).`,
@@ -52,7 +53,7 @@ func init() {
 	versionCmd.Flags().BoolVar(&versionSinRed, "sin-red", false, "no consultar si hay una versión nueva")
 	RootCmd.AddCommand(versionCmd)
 	RootCmd.SetVersionTemplate("marga {{.Version}}\n")
-	for _, c := range []*cobra.Command{uiCmd} {
+	for _, c := range []*cobra.Command{uiCmd, desktopCmd} {
 		c.GroupID = "herramientas"
 		RootCmd.AddCommand(c)
 	}

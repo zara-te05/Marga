@@ -51,5 +51,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 MIT
+  printf '\n%s\nCodeMirror, Lezer, style-mod, crelt y w3c-keyname (editor de marga desktop) · https://codemirror.net\n%s\n\n' "$separador" "$separador"
+  cat scripts/licencias/codemirror.txt
 } > "$salida"
 echo "$salida: $(wc -l <<< "$modulos") módulos"

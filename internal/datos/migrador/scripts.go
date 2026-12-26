@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/zara-te05/Marga/internal/datos/proyecto"
+	"github.com/zara-te05/Marga/internal/modelos/riesgo"
+	"github.com/zara-te05/Marga/internal/modelos/sugerencia"
 )
 
 // Tipos de script que se registran en marga_scripts.
@@ -157,12 +159,31 @@ type conLotes interface {
 // En SQL Server, las líneas GO separan lotes que se mandan uno por uno (dentro de
 // la misma transacción).
 func (m *Migrador) Consultar(ctx context.Context, sqlText string, guardar bool, limite int) ([]Resultado, error) {
+	return m.consultar(ctx, sqlText, guardar, nil, limite)
+}
+
+// ConsultarSoloLectura es para las bases compartidas (staging, prod): corre el SQL en una
+// transacción de solo lectura, así que la base rechaza cualquier cambio. SQL Server no tiene
+// transacciones de solo lectura: ahí lo que cambie se deshace al final.
+func (m *Migrador) ConsultarSoloLectura(ctx context.Context, sqlText string, limite int) ([]Resultado, error) {
+	var op *sql.TxOptions
+	if m.mot.Nombre() != "sqlserver" {
+		op = &sql.TxOptions{ReadOnly: true}
+	}
+	return m.consultar(ctx, sqlText, false, op, limite)
+}
+
+func (m *Migrador) consultar(ctx context.Context, sqlText string, guardar bool, op *sql.TxOptions, limite int) ([]Resultado, error) {
+	if !guardar && riesgo.TerminaTransaccion(m.mot.Nombre(), sqlText) {
+		return nil, sugerencia.Nuevo("el SQL trae su propio COMMIT o ROLLBACK: cerraría la transacción de prueba y los cambios se quedarían en la base",
+			"quita esas sentencias (Marga ya abre la transacción y la deshace al terminar)")
+	}
 	if !guardar && !m.mot.DDLEnTransaccion() && cambiaEsquema(sqlText) {
 		// En MySQL un CREATE, ALTER o DROP confirma la transacción: "probarlo y
 		// deshacerlo" lo dejaría aplicado de verdad.
 		return nil, fmt.Errorf("%s no puede deshacer CREATE, ALTER ni DROP, así que no se pueden probar sin guardarlos: usa --guardar (y luego marga commit), o pruébalos en una base desechable", m.NombreMotor())
 	}
-	tx, err := m.db.BeginTx(ctx, nil)
+	tx, err := m.db.BeginTx(ctx, op)
 	if err != nil {
 		return nil, err
 	}

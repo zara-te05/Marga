@@ -19,7 +19,7 @@ CLI y rutas HTTP) y las **vistas** son lo que se ve (la web y los colores de la 
 
 | Pieza | Dónde | Qué es |
 |---|---|---|
-| `marga` | `cmd/marga`, `internal/controladores/cli` | la CLI (`marga ui` abre el panel interactivo y `marga sql` la consola de SQL) |
+| `marga` | `cmd/marga`, `internal/controladores/cli` | la CLI (`marga desktop` abre la app, `marga ui` el panel en la terminal y `marga sql` la consola de SQL) |
 | `marga-server` | `cmd/marga-server`, `internal/controladores/api`, `internal/datos/store` | API REST + web; guarda el historial en PostgreSQL |
 | web | `internal/vistas/web` | el front; va embebido dentro de `marga-server` |
 | despliegue | `deploy/`, `Dockerfile` | Docker Compose con HTTPS (Caddy) y respaldos diarios |
@@ -46,9 +46,11 @@ internal/
   controladores/
     cli/                comandos de la CLI (Cobra), panel `marga ui` y consola `marga sql`
     api/                rutas HTTP
+    escritorio/         el servidor local de `marga desktop`
   vistas/
     terminal/           temas de color y resaltado de SQL
     web/                páginas, JS y CSS (Tailwind compilado)
+    escritorio/         la app de `marga desktop` (editor.js se genera desde fuente/)
 tests/
   unit/                 sin base de datos
   integracion/          con PostgreSQL, MySQL y SQL Server (y git)
