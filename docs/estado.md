@@ -186,7 +186,7 @@ Tiene dos piezas:
 ### Calidad
 
 - [ ] Más pruebas e2e de la web (hoy las e2e cubren la CLI contra un servidor real).
-- [ ] Pruebas de integración en Windows y macOS (hoy ahí corren solo las unitarias).
+- [ ] Pruebas de integración en Windows (hoy ahí corren solo las unitarias; en macOS solo se compila).
 
 ---
 

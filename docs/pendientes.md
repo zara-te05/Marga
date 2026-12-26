@@ -51,8 +51,8 @@ Crear, trabajar, decidir y destruir siempre. Lo que se sube es la migración, no
 
 ## 6. Calidad y CI
 
-- [x] Pruebas unitarias en Windows y macOS en el CI.
-- [ ] Pruebas de integración en Windows y macOS.
+- [x] Pruebas unitarias en Windows en el CI (en macOS solo se compila).
+- [ ] Pruebas de integración en Windows.
 - [ ] `adoptar` y `verificar` para los motores que se agreguen después.
 
 ## 7. Publicación
