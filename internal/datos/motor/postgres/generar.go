@@ -4,8 +4,8 @@
 // Cubre tablas, columnas (tipo, NULL, DEFAULT), llave primaria, llaves foráneas,
 // índices y CHECK; y también funciones y procedimientos, vistas (normales y
 // materializadas), triggers y tipos ENUM, en el orden que piden sus dependencias
-// (ver generar_objetos.go). No detecta renombres (los ve como borrar + crear), y de un
-// ENUM solo agrega valores: quitarlos o renombrarlos se hace a mano.
+// (ver generar_objetos.go). Los renombres se ven como borrar + crear, salvo que se le
+// digan (motor.GenerarConRenombres).
 package postgres
 
 import (
@@ -111,6 +111,7 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 		avisos                                                               []string
 	)
 	var borradas []string
+	recreados := enumsRecreados(a, b)
 
 	for _, n := range nombresOrdenados(a) {
 		ta := a.Buscar(n)
@@ -136,7 +137,7 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 			idxB[i.Nombre] = i.Definicion
 		}
 		for _, i := range ta.Indices {
-			if def, ok := idxB[i.Nombre]; !ok || def != i.Definicion {
+			if def, ok := idxB[i.Nombre]; !ok || def != i.Definicion || mencionaEnum(i.Definicion, recreados) {
 				quitarIdx = append(quitarIdx, quitarIndice(n, i))
 			}
 		}
@@ -159,7 +160,7 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 			}
 			continue
 		}
-		cols, avs := cambiosColumnas(*ta, *tb)
+		cols, avs := cambiosColumnas(*ta, *tb, recreados)
 		columnas = append(columnas, cols...)
 		avisos = append(avisos, avs...)
 
@@ -176,7 +177,7 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 			idxA[i.Nombre] = i.Definicion
 		}
 		for _, i := range tb.Indices {
-			if def, ok := idxA[i.Nombre]; !ok || def != i.Definicion {
+			if def, ok := idxA[i.Nombre]; !ok || def != i.Definicion || mencionaEnum(i.Definicion, recreados) {
 				ponerIdx = append(ponerIdx, ponerIndice(n, i))
 			}
 		}
@@ -217,7 +218,7 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 	return todo, avisos
 }
 
-func cambiosColumnas(ta, tb esquema.Tabla) ([]string, []string) {
+func cambiosColumnas(ta, tb esquema.Tabla, recreados map[string]bool) ([]string, []string) {
 	var out, avisos []string
 	n := ta.Nombre
 	colA := map[string]esquema.Columna{}
@@ -249,7 +250,8 @@ func cambiosColumnas(ta, tb esquema.Tabla) ([]string, []string) {
 				out = append(out, fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s SET NOT NULL;", n, c.Nombre))
 			}
 		}
-		if ca.Defecto != c.Defecto {
+		// (Si el tipo ENUM se recrea, su DEFAULT ya se puso al convertir la columna.)
+		if ca.Defecto != c.Defecto && !(ca.Tipo == c.Tipo && usaEnum(c.Tipo, recreados)) {
 			if c.Defecto == "" {
 				out = append(out, fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s DROP DEFAULT;", n, c.Nombre))
 			} else {

@@ -1,6 +1,6 @@
 # Estado de Marga
 
-_Actualizado: 21 de noviembre de 2026_
+_Actualizado: 26 de diciembre de 2026_
 
 Marga es control de versiones para el esquema de la base de datos, pensado para trabajar
 junto a git: cada cambio al esquema es una migración (`up` / `down`) que se comparte con el
@@ -37,6 +37,10 @@ Tiene dos piezas:
 - [x] Tipos ENUM, funciones, procedimientos, vistas, vistas materializadas y triggers en
       `commit`, `drift` y `esquema`.
 - [x] Orden por dependencias (pg_depend, incluso a nivel de columna) al crear y borrar.
+- [x] Renombres sin perder datos (`commit --renombrar`, o la pregunta en la terminal). En MySQL y
+      SQL Server no se puede si un CHECK o una columna calculada usa el nombre: Marga lo dice.
+- [x] Quitar o reordenar valores de un ENUM: recrea el tipo y convierte las columnas.
+- [x] `commit --concurrente`: un índice con `CONCURRENTLY`, fuera de transacción (PostgreSQL).
 - [x] Snapshots versión 2; los de la versión 1 se actualizan solos.
 - [x] Fusión por objeto al juntar ramas.
 
@@ -75,6 +79,17 @@ Tiene dos piezas:
 - [x] Un solo merge: `git merge` + `marga push` fusiona también en el servidor.
 - [x] Entornos protegidos: en `prod`, solo se aplican migraciones aprobadas por otra persona.
 - [x] Tokens de acceso (`MARGA_TOKEN`) y URLs desde variables de entorno para CI.
+
+### Sandbox (base virtual)
+
+- [x] `marga sandbox crear / probar / aceptar / descartar / limpiar`: una base desechable en el mismo
+      servidor, armada con las migraciones del entorno de origen; se trabaja con `--env sandbox`.
+      PostgreSQL, MySQL y SQL Server (interfaz opcional `motor.ConLimpieza`).
+- [x] `probar`: riesgo, DOWN (la base vuelve idéntica al estado inicial) y volver a aplicar.
+- [x] Se detiene ante cambios sin migración en el sandbox y ante drift en dev; Ctrl+C no deja bases.
+- [x] `aceptar` aplica en el entorno personal de origen y destruye la base; `descartar` solo destruye.
+- [ ] Clonar datos o el estado real de dev en el sandbox (hoy se arma desde las migraciones, sin datos).
+- [ ] Backend con contenedores Docker (para fijar la versión exacta del motor).
 
 ### SQL y terminal
 
@@ -155,11 +170,6 @@ Tiene dos piezas:
 
 - [ ] Particiones, políticas RLS, permisos (`GRANT`), comentarios (`COMMENT ON`) y
       dominios (`CREATE DOMAIN`) en `commit` / `drift` / `adoptar`.
-- [ ] Detectar renombres de columnas y tablas: hoy `commit` los ve como borrar + crear
-      (avisa y sugiere `RENAME`, pero hay que editarlo a mano).
-- [ ] Quitar o renombrar valores de un ENUM (hoy `commit` solo agrega valores).
-- [ ] Que `commit` escriba solo `CREATE INDEX CONCURRENTLY` en tablas grandes (hoy se hace a
-      mano con `-- marga:sin-transaccion`; `revisar` ya lo recomienda).
 - [ ] Migraciones de datos largas por lotes.
 
 ### Ramas y entornos
@@ -174,8 +184,7 @@ Tiene dos piezas:
 ### Calidad
 
 - [ ] Más pruebas e2e de la web (hoy las e2e cubren la CLI contra un servidor real).
-- [ ] Correr las pruebas en Windows y macOS dentro del CI (hoy se prueban en Linux; para
-      Windows y macOS solo se compila).
+- [ ] Pruebas de integración en Windows y macOS (hoy ahí corren solo las unitarias).
 
 ---
 

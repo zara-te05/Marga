@@ -376,9 +376,14 @@ func AnalizarMotor(motor, up, down string) []Hallazgo {
 			}
 		}
 	}
-	// Valores de ENUM que el generador no pudo quitar (los deja como comentario).
+	// Valores de ENUM que se quitan (el generador los anota en un comentario).
 	for i, l := range strings.Split(up, "\n") {
-		if strings.Contains(l, "marga: quita a mano el valor") {
+		if strings.Contains(l, "marga: quita el valor") {
+			hs = append(hs, Hallazgo{Nivel: "alto", Regla: "quita-valor-enum", Linea: i + 1,
+				Mensaje:    "Quita un valor de un ENUM: recrea el tipo y reescribe las tablas que lo usan. Si alguna fila todavía tiene ese valor, falla.",
+				Sugerencia: "Antes, actualiza las filas que lo usan. Si solo lo renombraste, repite el commit con --renombrar."})
+		}
+		if strings.Contains(l, "marga: quita a mano el valor") { // migraciones de versiones anteriores
 			hs = append(hs, Hallazgo{Nivel: "alto", Regla: "quita-valor-enum", Linea: i + 1,
 				Mensaje:    "Quita un valor de un ENUM: PostgreSQL no lo permite directamente.",
 				Sugerencia: "Hazlo a mano: actualiza las filas que lo usan, crea un tipo nuevo sin el valor y convierte las columnas. Si solo lo renombraste, usa ALTER TYPE … RENAME VALUE."})

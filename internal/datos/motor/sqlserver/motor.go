@@ -90,7 +90,7 @@ IF OBJECT_ID(N'marga_history', N'U') IS NULL
 CREATE TABLE marga_history (
     version      VARCHAR(32)   NOT NULL PRIMARY KEY,
     nombre       NVARCHAR(MAX) NOT NULL,
-    checksum     CHAR(64)      NOT NULL,
+    checksum     VARCHAR(64)   NOT NULL,
     aplicada_en  DATETIME2(6)  NOT NULL DEFAULT SYSUTCDATETIME(),
     duracion_ms  INT           NOT NULL,
     aplicada_por NVARCHAR(MAX) NOT NULL
@@ -109,7 +109,7 @@ IF OBJECT_ID(N'marga_scripts', N'U') IS NULL
 CREATE TABLE marga_scripts (
     tipo         VARCHAR(16)   NOT NULL,
     archivo      NVARCHAR(255) NOT NULL,
-    checksum     CHAR(64)      NOT NULL,
+    checksum     VARCHAR(64)   NOT NULL,
     aplicado_en  DATETIME2(6)  NOT NULL DEFAULT SYSUTCDATETIME(),
     aplicado_por NVARCHAR(MAX) NOT NULL,
     PRIMARY KEY (tipo, archivo)

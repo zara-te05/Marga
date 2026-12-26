@@ -175,6 +175,7 @@ func (p *Proyecto) Entorno(nombre string) (string, Entorno, error) {
 		return "", Entorno{}, err
 	}
 	if nombre == "" {
+		m = sinSandbox(m)
 		switch len(m) {
 		case 0:
 			return "", Entorno{}, ErrSinEntornos

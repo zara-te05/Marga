@@ -298,6 +298,13 @@ func TestGenerarCambiosSQLServer(t *testing.T) {
 		strings.Index(up, "ALTER COLUMN email") < strings.Index(up, "ADD UNIQUE ([email])")) {
 		t.Errorf("orden del ALTER COLUMN:\n%s", up)
 	}
+	// Un CHECK que usa una columna agregada en el mismo script va en otro lote: SQL Server
+	// resuelve sus columnas al compilar el lote y, si no, dice "Invalid column name".
+	for _, l := range sqlserver.Lotes(up) {
+		if strings.Contains(l.Texto, "ADD telefono") && strings.Contains(l.Texto, "ADD CONSTRAINT ck_tel") {
+			t.Errorf("el CHECK ck_tel debía ir en un lote aparte del ADD telefono:\n%s", up)
+		}
+	}
 	// Las variables del SQL dinámico no se repiten dentro de un lote.
 	vistas := map[string]bool{}
 	for _, l := range sqlserver.Lotes(up) {

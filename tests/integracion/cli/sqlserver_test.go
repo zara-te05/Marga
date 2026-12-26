@@ -144,7 +144,7 @@ CREATE INDEX ix_clientes_tel ON clientes (telefono);`)
 	if err == nil {
 		t.Fatal("la 0003 debía fallar")
 	}
-	if visto := err.Error() + "\n" + out; !strings.Contains(visto, "SQL Server 2714") || !strings.Contains(visto, "se deshizo") || strings.Contains(visto, "a medias") {
+	if visto := err.Error() + "\n" + out; !strings.Contains(visto, "SQL Server 2714") || !strings.Contains(visto, "se deshizo") || strings.Contains(visto, "pudo quedar a medias") {
 		t.Errorf("mensaje de la migración fallida:\n%s", visto)
 	}
 	if contarSQLServer(t, legado, "SELECT COUNT(*) FROM sys.tables WHERE name = 'notas'") != 0 {

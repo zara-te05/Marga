@@ -1,39 +1,33 @@
 # Pendientes de Marga
 
-_Creado: 28 de noviembre de 2026. Complementa a [estado.md](estado.md)._
+_Actualizado: 26 de diciembre de 2026. Complementa a [estado.md](estado.md)._
 
-Orden sugerido: de arriba abajo. Lo marcado con **(nuevo)** no estaba en `estado.md`.
+Orden sugerido: de arriba abajo. 
 
 ---
 
 ## 1. Orden del repositorio
 
-- [ ] Commitear el trabajo sin commit (27 archivos: `adoptar`, `init`, `migrar`, `generar`, `verificar`, motor, riesgo, docs) en commits por tema. **(nuevo)**
-- [ ] Mezclar `fase-seguridad` y `fase-ramas` a `main` y limpiar ramas. **(nuevo)**
-- [ ] Unificar los `.sql` de la raíz (`Marga_BD`, `Marga_Completo`, `Marga_Pruebas`) y `Claude outputs/` en una sola carpeta (`docs/bd/`). **(nuevo)**
-- [ ] Decidir qué se versiona del PDF de la guía de estudio y confirmar que `bin/` está en `.gitignore`. **(nuevo)**
-- [ ] Correr `make probar-todo` y confirmar que todo pasa tras los cambios. **(nuevo)**
+- [x] Commits por tema y `fase-seguridad` en `main` (PR #2 y #3).
+- [x] Los `.sql` y la guía de estudio, en `docs/bd/`; `bin/` está en `.gitignore`.
+- [ ] Llevar a `main` la corrección de SQL Server (`9c4b8fc`) y la rama `sandbox`, con el CI en verde.
 
-## 2. Sandbox: base virtual efímera (nuevo)
+## 2. Sandbox: base virtual efímera
 
 Crear, trabajar, decidir y destruir siempre. Lo que se sube es la migración, no la base.
 
-- [ ] `marga sandbox`: crea una base efímera clonada de dev (prefijo `marga_sbx_`, con caducidad).
-- [ ] `marga sandbox probar`: aplica up, down y up otra vez, análisis de riesgo, seeds y pruebas.
-- [ ] `marga sandbox aceptar`: sube la migración (`push`) y destruye el sandbox.
-- [ ] `marga sandbox descartar`: destruye el sandbox sin dejar rastro.
-- [ ] `marga sandbox limpiar`: borra sandboxes huérfanos.
-- [ ] Destrucción garantizada (`defer`, Ctrl+C, cierre inesperado).
-- [ ] Clonar solo el esquema por defecto; datos solo con confirmación explícita, nunca de `prod` sin pedirla.
-- [ ] Detectar drift de dev al momento de aceptar.
-- [ ] Backend 1: base temporal en el mismo servidor (Postgres con `TEMPLATE` o `pg_dump --schema-only`).
-- [ ] Backend 2: contenedor Docker efímero (MySQL y SQL Server, y versiones específicas del motor).
+- [x] `crear`, `probar`, `aceptar`, `descartar` y `limpiar`, en los tres motores.
+- [x] Ctrl+C durante `crear` borra la base a medias.
+- [x] `probar` y `aceptar` se detienen si el sandbox tiene cambios sin convertir en migración.
+- [x] `aceptar` se detiene si dev tiene drift, y el sandbox sigue ahí.
+- [ ] Clonar dev con datos (hoy se arma desde las migraciones; `--seeds` carga los de prueba).
+- [ ] Contenedor Docker efímero, para fijar la versión exacta del motor.
 
 ## 3. Funcionalidad del núcleo
 
-- [ ] Detectar renombres de columnas y tablas (hoy `commit` los ve como borrar y crear).
-- [ ] Quitar o renombrar valores de un ENUM (hoy solo agrega).
-- [ ] `CREATE INDEX CONCURRENTLY` automático en tablas grandes.
+- [x] Renombres de tablas, columnas y valores de ENUM: `commit` los sugiere, pregunta o los toma de `--renombrar`.
+- [x] Quitar o reordenar valores de un ENUM (recrea el tipo y convierte las columnas).
+- [x] `commit --concurrente` para un índice por migración. (No es automático: dev no sabe qué tablas son grandes en prod.)
 - [ ] Migraciones de datos largas por lotes.
 - [ ] Particiones, RLS, `GRANT`, `COMMENT ON` y `CREATE DOMAIN` en `commit`, `drift` y `adoptar`.
 - [ ] `marga checkout` también en proyectos con git.
@@ -54,14 +48,15 @@ Crear, trabajar, decidir y destruir siempre. Lo que se sube es la migración, no
 
 ## 6. Calidad y CI
 
-- [ ] Correr las pruebas en Windows y macOS en el CI (hoy solo compila).
+- [x] Pruebas unitarias en Windows y macOS en el CI.
+- [ ] Pruebas de integración en Windows y macOS.
 - [ ] `adoptar` y `verificar` para los motores que se agreguen después.
 
 ## 7. Publicación
 
 - [ ] Crear los repos `scoop-marga` y `homebrew-tap`, el fork de `winget-pkgs` y el secreto `MARGA_PUBLICAR_TOKEN`.
 - [ ] Elegir licencia (hoy `Proprietary`).
-- [ ] Primer tag (`v0.4.0`) y comprobar el workflow Release e imagen Docker.
+- [ ] Siguiente tag (ya existen `v0.1.0` y `v0.2.0`) y comprobar el workflow Release y la imagen Docker.
 
 ## 8. Opcional
 
