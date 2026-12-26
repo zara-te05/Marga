@@ -19,6 +19,16 @@ func (Dialecto) DDLTrigger(t esquema.Trigger) string { return DDLTrigger(t) }
 
 // DDL reconstruye la definición de la tabla de forma legible.
 func DDLTabla(t esquema.Tabla) string {
+	if esParticion(t) {
+		s := crearParticion(t) + "\n"
+		for _, c := range t.Checks {
+			s += fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s %s;\n", t.Nombre, c.Nombre, c.Definicion)
+		}
+		for _, i := range t.Indices {
+			s += i.Definicion + ";\n"
+		}
+		return s + extrasTabla(t)
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "CREATE TABLE %s (\n", t.Nombre)
 	var partes []string
@@ -39,11 +49,30 @@ func DDLTabla(t esquema.Tabla) string {
 		partes = append(partes, "    CONSTRAINT "+c.Nombre+" "+c.Definicion)
 	}
 	b.WriteString(strings.Join(partes, ",\n"))
-	b.WriteString("\n);")
+	b.WriteString("\n)")
+	if t.Particion != "" {
+		b.WriteString(" " + t.Particion)
+	}
+	b.WriteString(";")
 	for _, i := range t.Indices {
 		b.WriteString("\n" + i.Definicion + ";")
 	}
-	return b.String() + "\n"
+	return b.String() + "\n" + extrasTabla(t)
+}
+
+// extrasTabla: políticas, seguridad por filas, permisos y comentarios, como los escribiría una migración.
+func extrasTabla(t esquema.Tabla) string {
+	b := esquema.Esquema{Tablas: []esquema.Tabla{t}}
+	return lineas(planificarExtras(esquema.Esquema{Tablas: []esquema.Tabla{{Nombre: t.Nombre, Particion: t.Particion, ParticionDe: t.ParticionDe, Limites: t.Limites, Columnas: sinComentarios(t.Columnas)}}}, b, nil).finales)
+}
+
+func sinComentarios(cs []esquema.Columna) []esquema.Columna {
+	out := make([]esquema.Columna, len(cs))
+	for i, c := range cs {
+		c.Comentario = ""
+		out[i] = c
+	}
+	return out
 }
 
 // Modificadores devuelve " NOT NULL DEFAULT …" / " GENERATED … AS IDENTITY" de una columna.
@@ -64,10 +93,20 @@ func Modificadores(c esquema.Columna) string {
 	return s
 }
 
-func DDLFuncion(f esquema.Funcion) string { return strings.TrimRight(f.Definicion, "\n; ") + ";\n" }
+func DDLFuncion(f esquema.Funcion) string {
+	b := esquema.Esquema{Version: esquema.VersionActual, Funciones: []esquema.Funcion{f}}
+	return crearFuncion(f) + "\n" + lineas(planificarExtras(esquema.Esquema{}, b, nil).finales)
+}
+
+func crearFuncion(f esquema.Funcion) string { return strings.TrimRight(f.Definicion, "\n; ") + ";" }
 
 // Crear devuelve el CREATE de la vista (y sus índices si es materializada).
 func DDLVista(v esquema.Vista) string {
+	b := esquema.Esquema{Vistas: []esquema.Vista{v}}
+	return crearVista(v) + lineas(planificarExtras(esquema.Esquema{}, b, nil).finales)
+}
+
+func crearVista(v esquema.Vista) string {
 	tipo := "VIEW"
 	if v.Materializada {
 		tipo = "MATERIALIZED VIEW"

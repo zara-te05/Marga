@@ -32,6 +32,7 @@ type plan struct {
 	crearVistas, funcionesVistas, crearTriggers, borrarTipos    []string
 	creaFunciones                                               bool
 	avisos                                                      []string
+	tocado                                                      map[string]bool
 }
 
 // reemplazable: CREATE OR REPLACE solo sirve si no cambian los argumentos
@@ -100,6 +101,9 @@ func tocados(a, b esquema.Esquema) (map[string]bool, map[string]bool) {
 			}
 			continue
 		}
+		if cambiaDeSer(ta, *tb) {
+			continue
+		}
 		cols := columnasCambiadas(ta, *tb)
 		for _, c := range ta.Columnas {
 			if usaEnum(c.Tipo, recreados) && !slices.Contains(cols, c.Nombre) {
@@ -125,6 +129,11 @@ func tocados(a, b esquema.Esquema) (map[string]bool, map[string]bool) {
 	for _, ta := range a.Tipos {
 		if b.BuscarTipo(ta.Nombre) == nil {
 			tocado[ta.Clave()] = true
+		}
+	}
+	for _, da := range a.Dominios {
+		if b.BuscarDominio(da.Nombre) == nil {
+			tocado[da.Clave()] = true
 		}
 	}
 	// Vistas: cambiaron, desaparecen o dependen (directa o indirectamente) de algo tocado.
@@ -155,6 +164,19 @@ func tocados(a, b esquema.Esquema) (map[string]bool, map[string]bool) {
 		}
 	}
 	return tocado, reemplazo
+}
+
+// usaFuncionTocada: un CHECK llama a una función que se borra o se recrea.
+func usaFuncionTocada(def string, tocado map[string]bool) bool {
+	for k := range tocado {
+		if f, ok := strings.CutPrefix(k, "funcion:"); ok {
+			f, _, _ = strings.Cut(f, "(")
+			if reMenciona(f).MatchString(def) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func algunoTocado(deps []string, tocado map[string]bool) bool {
@@ -226,6 +248,7 @@ func planificar(a, b esquema.Esquema) plan {
 	var p plan
 	tocado, reemplazo := tocados(a, b)
 	recreados := enumsRecreados(a, b)
+	p.tocado = tocado
 
 	// 1) Triggers que desaparecen, cambian o cuelgan de algo que se recrea.
 	for _, t := range a.Triggers {
@@ -251,7 +274,7 @@ func planificar(a, b esquema.Esquema) plan {
 		case vb == nil:
 			p.avisos = append(p.avisos, fmt.Sprintf("Se borra %s %s. Si algo la consulta, dejará de funcionar.", strings.ToLower(nombre), v.Nombre))
 		case esquema.MismaVista(*vb, v):
-			p.avisos = append(p.avisos, fmt.Sprintf("%s %s se quita y se vuelve a crear porque depende de algo que cambia; si tenía permisos (GRANT), vuelve a darlos.", nombre, v.Nombre))
+			p.avisos = append(p.avisos, fmt.Sprintf("%s %s se quita y se vuelve a crear porque depende de algo que cambia.", nombre, v.Nombre))
 		}
 		if vb != nil && v.Materializada {
 			p.avisos = append(p.avisos, fmt.Sprintf("La vista materializada %s se vuelve a llenar al recrearse: puede tardar.", v.Nombre))
@@ -262,6 +285,14 @@ func planificar(a, b esquema.Esquema) plan {
 	for _, ta := range a.Tablas {
 		tb := b.Buscar(ta.Nombre)
 		if tb == nil {
+			for _, c := range ta.Checks { // la tabla se borra después que las funciones
+				if usaFuncionTocada(c.Definicion, tocado) {
+					p.quitarChecks = append(p.quitarChecks, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT %s;", ta.Nombre, c.Nombre))
+				}
+			}
+			continue
+		}
+		if cambiaDeSer(ta, *tb) {
 			continue
 		}
 		defB := map[string]string{}
@@ -269,7 +300,7 @@ func planificar(a, b esquema.Esquema) plan {
 			defB[c.Nombre] = c.Definicion
 		}
 		for _, c := range ta.Checks {
-			if def, ok := defB[c.Nombre]; !ok || def != c.Definicion || mencionaEnum(c.Definicion, recreados) {
+			if def, ok := defB[c.Nombre]; !ok || def != c.Definicion || mencionaEnum(c.Definicion, recreados) || usaFuncionTocada(c.Definicion, tocado) {
 				p.quitarChecks = append(p.quitarChecks, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT %s;", ta.Nombre, c.Nombre))
 			}
 		}
@@ -327,7 +358,7 @@ func planificar(a, b esquema.Esquema) plan {
 			continue
 		}
 		p.creaFunciones = true
-		s := sinSaltoFinal(DDLFuncion(fb))
+		s := crearFuncion(fb)
 		switch {
 		case dependeDe(fb.Depende, "vista:"):
 			p.funcionesVistas = append(p.funcionesVistas, s)
@@ -344,6 +375,9 @@ func planificar(a, b esquema.Esquema) plan {
 	// 7) CHECK nuevos o cambiados (después de las funciones: pueden llamarlas).
 	for _, tb := range b.Tablas {
 		ta := a.Buscar(tb.Nombre)
+		if ta != nil && cambiaDeSer(*ta, tb) {
+			continue
+		}
 		defA := map[string]string{}
 		if ta != nil {
 			for _, c := range ta.Checks {
@@ -351,7 +385,7 @@ func planificar(a, b esquema.Esquema) plan {
 			}
 		}
 		for _, c := range tb.Checks {
-			if def, ok := defA[c.Nombre]; ta == nil || !ok || def != c.Definicion || mencionaEnum(c.Definicion, recreados) {
+			if def, ok := defA[c.Nombre]; ta == nil || !ok || def != c.Definicion || mencionaEnum(c.Definicion, recreados) || usaFuncionTocada(c.Definicion, tocado) {
 				p.ponerChecks = append(p.ponerChecks, fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s %s;", tb.Nombre, c.Nombre, c.Definicion))
 			}
 		}
@@ -365,7 +399,7 @@ func planificar(a, b esquema.Esquema) plan {
 		}
 	}
 	for _, v := range ordenVistas(vistasB) {
-		p.crearVistas = append(p.crearVistas, sinSaltoFinal(DDLVista(v)))
+		p.crearVistas = append(p.crearVistas, sinSaltoFinal(crearVista(v)))
 	}
 
 	// 9) Triggers nuevos o recreados.

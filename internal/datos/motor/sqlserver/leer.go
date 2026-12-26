@@ -161,6 +161,9 @@ func Leer(ctx context.Context, q Querier) (esquema.Esquema, error) {
 	if err := leerTriggers(ctx, q, &e); err != nil {
 		return e, err
 	}
+	if err := leerExtras(ctx, q, &e); err != nil {
+		return e, err
+	}
 	return e, nil
 }
 

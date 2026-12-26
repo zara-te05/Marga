@@ -22,7 +22,7 @@ import (
 )
 
 // Tablas internas de Marga que no forman parte del esquema del usuario.
-var internas = map[string]bool{"marga_history": true, "marga_esquema": true, "marga_scripts": true}
+var internas = map[string]bool{"marga_history": true, "marga_esquema": true, "marga_scripts": true, tablaRama: true}
 
 // consultar corre una consulta y llama a f por cada fila.
 func consultar(ctx context.Context, q Querier, consulta string, f func(*sql.Rows) error, args ...any) error {
@@ -59,14 +59,14 @@ func Leer(ctx context.Context, q Querier) (esquema.Esquema, error) {
 	// 1) Columnas de las tablas (no de las vistas), en su orden
 	err := consultar(ctx, q, `
 		SELECT c.TABLE_NAME, c.COLUMN_NAME, c.COLUMN_TYPE, c.IS_NULLABLE, c.COLUMN_DEFAULT,
-		       c.EXTRA, COALESCE(c.GENERATION_EXPRESSION, ''), c.DATA_TYPE
+		       c.EXTRA, COALESCE(c.GENERATION_EXPRESSION, ''), c.DATA_TYPE, c.COLUMN_COMMENT
 		FROM information_schema.COLUMNS c
 		JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
 		WHERE c.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE'
 		ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION`, func(r *sql.Rows) error {
-		var tab, nombre, tipo, nulo, extra, generada, dato string
+		var tab, nombre, tipo, nulo, extra, generada, dato, comentario string
 		var defecto sql.NullString
-		if err := r.Scan(&tab, &nombre, &tipo, &nulo, &defecto, &extra, &generada, &dato); err != nil {
+		if err := r.Scan(&tab, &nombre, &tipo, &nulo, &defecto, &extra, &generada, &dato, &comentario); err != nil {
 			return err
 		}
 		if internas[tab] {
@@ -78,10 +78,16 @@ func Leer(ctx context.Context, q Querier) (esquema.Esquema, error) {
 			tablas[tab] = t
 			orden = append(orden, tab)
 		}
-		t.Columnas = append(t.Columnas, columna(nombre, tipo, nulo == "YES", defecto, extra, generada, dato))
+		c := columna(nombre, tipo, nulo == "YES", defecto, extra, generada, dato)
+		c.Comentario = comentario
+		t.Columnas = append(t.Columnas, c)
 		return nil
 	})
 	if err != nil {
+		return e, err
+	}
+
+	if err := leerExtrasTablas(ctx, q, tabla); err != nil {
 		return e, err
 	}
 
@@ -149,6 +155,9 @@ func Leer(ctx context.Context, q Querier) (esquema.Esquema, error) {
 		return e, err
 	}
 	if err := leerTriggers(ctx, q, &e); err != nil {
+		return e, err
+	}
+	if err := leerPermisos(ctx, q, &e); err != nil {
 		return e, err
 	}
 	return e, nil

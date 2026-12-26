@@ -11,6 +11,7 @@ import (
 type Dialecto interface {
 	DDLTabla(Tabla) string
 	DDLEnum(Enum) string
+	DDLDominio(Dominio) string
 	DDLFuncion(Funcion) string
 	DDLVista(Vista) string
 	DDLTrigger(Trigger) string
@@ -65,6 +66,9 @@ type Funcion struct {
 	SearchPath      bool     `json:"search_path,omitempty"` // tiene SET search_path
 	Definicion      string   `json:"definicion"`
 	Depende         []string `json:"depende,omitempty"`
+
+	Comentario string    `json:"comentario,omitempty"`
+	Permisos   []Permiso `json:"permisos,omitempty"`
 }
 
 // Firma identifica la función: nombre(tipos).
@@ -90,6 +94,9 @@ type Vista struct {
 	Indices       []Indice `json:"indices,omitempty"`  // solo vistas materializadas
 	// Depende: claves de lo que usa (tabla:x, columna:x.c, vista:x, funcion:f(int), tipo:x).
 	Depende []string `json:"depende,omitempty"`
+
+	Comentario string    `json:"comentario,omitempty"`
+	Permisos   []Permiso `json:"permisos,omitempty"`
 }
 
 func (v Vista) TipoObjeto() string {
@@ -180,6 +187,9 @@ func (e Esquema) Objetos(d Dialecto) []Objeto {
 	for _, t := range e.Tipos {
 		out = append(out, Objeto{"tipo", t.Nombre, d.DDLEnum(t)})
 	}
+	for _, t := range e.Dominios {
+		out = append(out, Objeto{"tipo", t.Nombre, d.DDLDominio(t)})
+	}
 	for _, f := range e.Funciones {
 		out = append(out, Objeto{f.TipoObjeto(), f.Firma(), d.DDLFuncion(f)})
 	}
@@ -194,8 +204,9 @@ func (e Esquema) Objetos(d Dialecto) []Objeto {
 
 // ---------------------------------------------------------------- Compatibilidad
 
-// Completar pone al día un esquema guardado con un formato anterior (version < 2,
-// sin funciones, vistas, triggers, ENUM ni CHECK) tomando esos objetos de `actual`.
+// Completar pone al día un esquema guardado con un formato anterior (version 1: sin
+// funciones, vistas, triggers, ENUM ni CHECK; version 2: sin comentarios, permisos,
+// políticas, particiones ni dominios) tomando esos objetos de `actual`.
 // Así, la primera vez que Marga ve la base con esta versión, los objetos que ya
 // existían entran a la línea base sin reportarse como drift.
 // Devuelve el esquema completado y los objetos que se incorporaron, para mostrarlos
@@ -204,9 +215,18 @@ func Completar(viejo, actual Esquema) (Esquema, []string) {
 	if viejo.Version >= VersionActual {
 		return viejo, nil
 	}
+	e, nuevos := completar2(viejo, actual)
+	e, mas := completar3(e, actual)
+	return e, append(nuevos, mas...)
+}
+
+func completar2(viejo, actual Esquema) (Esquema, []string) {
+	if viejo.Version >= 2 {
+		return viejo, nil
+	}
 	var nuevos []string
 	e := viejo
-	e.Version = VersionActual
+	e.Version = 2
 	e.Tablas = make([]Tabla, len(viejo.Tablas))
 	for i, t := range viejo.Tablas {
 		if a := actual.Buscar(t.Nombre); a != nil && len(t.Checks) == 0 {
@@ -274,6 +294,8 @@ func compararObjetos(a, d Esquema) []string {
 		}
 	}
 
+	out = append(out, compararDominios(a, d)...)
+
 	// Funciones y procedimientos
 	for _, fd := range d.Funciones {
 		fa := a.BuscarFuncion(fd.Clave())
@@ -284,6 +306,11 @@ func compararObjetos(a, d Esquema) []string {
 		case fa.Definicion != fd.Definicion:
 			out = append(out, fmt.Sprintf("~ %s %s: cambió su definición", nombre, fd.Firma()))
 		}
+		if fa == nil {
+			fa = &Funcion{Permisos: fd.Permisos} // los de una función nueva no son un cambio aparte
+		}
+		out = append(out, compararComentario(nombre+" "+fd.Firma(), fa.Comentario, fd.Comentario)...)
+		out = append(out, compararPermisos(fd.Firma(), fa.Permisos, fd.Permisos)...)
 	}
 	for _, fa := range a.Funciones {
 		if d.BuscarFuncion(fa.Clave()) == nil {
@@ -302,6 +329,11 @@ func compararObjetos(a, d Esquema) []string {
 		case !MismaVista(*va, vd):
 			out = append(out, fmt.Sprintf("~ %s %s: cambió su definición", nombre, vd.Nombre))
 		}
+		if va == nil {
+			va = &Vista{}
+		}
+		out = append(out, compararComentario(nombre+" "+vd.Nombre, va.Comentario, vd.Comentario)...)
+		out = append(out, compararPermisos(vd.Nombre, va.Permisos, vd.Permisos)...)
 	}
 	for _, va := range a.Vistas {
 		if d.BuscarVista(va.Nombre) == nil {

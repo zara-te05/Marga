@@ -107,6 +107,9 @@ func Modificadores(c esquema.Columna) string {
 	if c.Identidad != "" {
 		s += " AUTO_INCREMENT"
 	}
+	if c.Comentario != "" {
+		s += " COMMENT " + texto(c.Comentario)
+	}
 	return s
 }
 
@@ -161,11 +164,20 @@ func crearTabla(t esquema.Tabla, conFKs bool) string {
 	for _, c := range t.Checks {
 		partes = append(partes, "    "+defCheck(c))
 	}
-	return fmt.Sprintf("CREATE TABLE %s (\n%s\n);", citarTabla(t.Nombre), strings.Join(partes, ",\n"))
+	s := fmt.Sprintf("CREATE TABLE %s (\n%s\n)", citarTabla(t.Nombre), strings.Join(partes, ",\n"))
+	if t.Comentario != "" {
+		s += " COMMENT = " + texto(t.Comentario)
+	}
+	if t.Particion != "" {
+		s += "\n" + t.Particion
+	}
+	return s + ";"
 }
 
 // DDLTabla reconstruye la definición completa de la tabla (para mostrarla).
-func DDLTabla(t esquema.Tabla) string { return crearTabla(t, true) + "\n" }
+func DDLTabla(t esquema.Tabla) string {
+	return crearTabla(t, true) + "\n" + lineas(cambiarPermisos(t.Nombre, nil, t.Permisos))
+}
 
 // ---------------------------------------------------------------- Rutinas, vistas y triggers
 
@@ -184,6 +196,10 @@ func DDLFuncion(f esquema.Funcion) string { return conDelimitador(f.Definicion) 
 
 // DDLVista: CREATE [SQL SECURITY INVOKER] VIEW v AS … [WITH CASCADED CHECK OPTION].
 func DDLVista(v esquema.Vista) string {
+	return crearVista(v) + lineas(cambiarPermisos(v.Nombre, nil, v.Permisos))
+}
+
+func crearVista(v esquema.Vista) string {
 	seguridad, revision := opcionesVista(v.Opciones)
 	s := "CREATE "
 	if seguridad != "" {

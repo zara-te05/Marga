@@ -152,6 +152,7 @@ func (m Motor) BaseTemporal(ctx context.Context, cadena, prefijo string) (string
 			return nil
 		}
 		// Solo bases que esta misma llamada creó (llevan el prefijo y el sufijo al azar).
+		olvidarPermisos(context.Background(), admin, nombre)
 		_, err := admin.ExecContext(context.Background(), "DROP DATABASE IF EXISTS "+citar(nombre))
 		return err
 	}

@@ -1,7 +1,10 @@
 // Package ramabd crea, lista y borra las bases de datos por rama de git:
 // tienda → tienda__feature_facturas. Solo se usa en entornos personales (dev, local).
 //
-// Cada base que crea Marga lleva la marca COMMENT ON DATABASE … 'marga:rama=<rama>'.
+// Aquí están los nombres, lo común y PostgreSQL (Admin); MySQL y SQL Server implementan
+// Servidor en su motor. Cada base que crea Marga lleva una marca: en PostgreSQL,
+// COMMENT ON DATABASE … 'marga:rama=<rama>'; en MySQL, la tabla marga_rama; en SQL
+// Server, la propiedad extendida marga_rama.
 // Marga solo borra bases con esa marca: nunca puede borrar la base principal.
 package ramabd
 
@@ -20,7 +23,8 @@ import (
 	"github.com/lib/pq"
 )
 
-// MaxNombre es el largo máximo de un identificador en PostgreSQL (NAMEDATALEN-1).
+// MaxNombre es el largo máximo de un identificador en PostgreSQL (NAMEDATALEN-1). MySQL
+// admite 64 y SQL Server 128: con este límite sirve en los tres.
 const MaxNombre = 63
 
 // PrefijoMarca identifica las bases creadas por Marga.
@@ -308,22 +312,9 @@ var ErrSinMarca = errors.New("no tiene la marca de Marga")
 // (así nunca borra la base principal ni ninguna otra) o si es `protegida`.
 // Con forzar=false también se niega si hay conexiones abiertas.
 func (a *Admin) Borrar(ctx context.Context, base, protegida string, forzar bool) error {
-	if base == "" || base == protegida {
-		return fmt.Errorf("%s es la base principal: Marga no la borra", base)
-	}
-	existe, err := a.Existe(ctx, base)
-	if err != nil {
+	ok, err := PuedeBorrar(ctx, a, base, protegida)
+	if err != nil || !ok {
 		return err
-	}
-	if !existe {
-		return nil
-	}
-	marca, err := a.Marca(ctx, base)
-	if err != nil {
-		return err
-	}
-	if marca == "" {
-		return fmt.Errorf("no se borró %s: %w (no la creó Marga como base de rama)", base, ErrSinMarca)
 	}
 	if !forzar {
 		if cs, err := a.Conectados(ctx, base); err != nil {

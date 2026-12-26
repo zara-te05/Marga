@@ -29,12 +29,13 @@ Crear, trabajar, decidir y destruir siempre. Lo que se sube es la migración, no
 - [x] Quitar o reordenar valores de un ENUM (recrea el tipo y convierte las columnas).
 - [x] `commit --concurrente` para un índice por migración. (No es automático: dev no sabe qué tablas son grandes en prod.)
 - [ ] Migraciones de datos largas por lotes.
-- [ ] Particiones, RLS, `GRANT`, `COMMENT ON` y `CREATE DOMAIN` en `commit`, `drift` y `adoptar`.
+- [x] Particiones, RLS, permisos, comentarios y dominios en `commit`, `drift` y `adoptar`.
+- [ ] SQL Server: `SECURITY POLICY` (RLS) y funciones de partición.
 - [ ] `marga checkout` también en proyectos con git.
 
 ## 4. Motores
 
-- [ ] Bases por rama en MySQL (dump y restore) y en SQL Server.
+- [x] Bases por rama en MySQL y en SQL Server.
 - [ ] Probar MariaDB.
 - [ ] Probar SQL Server 2017, 2019 y Azure SQL (las pruebas usan 2022).
 - [ ] SQL Server: secuencias, sinónimos, tipos de tabla y tablas temporales.

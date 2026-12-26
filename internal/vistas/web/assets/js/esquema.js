@@ -48,7 +48,7 @@
     const d = await API.get(`/repos/${repo.id}/entornos/${encodeURIComponent(nombre)}`);
     esquema = d.esquema && d.esquema.tablas ? d.esquema : { tablas: [] };
     // Entornos reportados por una CLI anterior no traen estos objetos.
-    ['funciones', 'vistas', 'triggers', 'tipos'].forEach(k => { esquema[k] = esquema[k] || []; });
+    ['funciones', 'vistas', 'triggers', 'tipos', 'dominios'].forEach(k => { esquema[k] = esquema[k] || []; });
     esquema.tablas.forEach(t => { t.checks = t.checks || []; });
     const objetos = listaObjetos();
     $('s-info').textContent = `${API.contarObjetos([...esquema.tablas.map(() => ({ tipo: 'tabla' })), ...objetos]) || '0 tablas'} · reportado ${API.timeAgo(d.reportado_en)}`;
@@ -193,12 +193,26 @@
 
   // ---------------------------------------------------------------- inspector
 
+  // Comentarios, seguridad por filas y permisos, después del CREATE.
+  function extras(objeto, o) {
+    const out = [];
+    if (o.comentario) out.push(`-- ${objeto}: ${o.comentario.replace(/\s+/g, ' ')}`);
+    (o.columnas || []).filter(c => c.comentario).forEach(c => out.push(`-- ${objeto}.${c.nombre}: ${c.comentario.replace(/\s+/g, ' ')}`));
+    if (o.rls) out.push(`ALTER TABLE ${objeto} ENABLE ROW LEVEL SECURITY;`);
+    (o.politicas || []).forEach(p => out.push(`CREATE POLICY ${p.nombre} ON ${objeto}${p.restrictiva ? ' AS RESTRICTIVE' : ''} FOR ${p.comando} TO ${p.roles.join(', ')}` +
+      `${p.usando ? ` USING (${p.usando})` : ''}${p.revisando ? ` WITH CHECK (${p.revisando})` : ''};`));
+    (o.permisos || []).forEach(p => out.push(`${p.denegado ? 'DENY' : 'GRANT'} ${p.privilegio}${p.columna ? ` (${p.columna})` : ''} ON ${p.secuencia || objeto} TO ${p.rol}${p.otorgable ? ' WITH GRANT OPTION' : ''};`));
+    return out.map(l => '\n' + l).join('');
+  }
+
   function ddl(t) {
+    if (t.particion_de) return `CREATE TABLE ${t.nombre} PARTITION OF ${t.particion_de} ${t.limites}${t.particion ? ' ' + t.particion : ''};` +
+      t.indices.map(i => `\n${i.definicion};`).join('') + extras(t.nombre, t);
     const partes = t.columnas.map(c => `    ${c.nombre} ${c.tipo}${c.nulo ? '' : ' NOT NULL'}${c.defecto ? ' DEFAULT ' + c.defecto : ''}`);
     if (t.pk.length) partes.push(`    PRIMARY KEY (${t.pk.join(', ')})`);
     t.fks.forEach(f => partes.push(`    FOREIGN KEY (${f.columnas.join(', ')}) REFERENCES ${f.tabla} (${f.ref_columnas.join(', ')})${f.al_borrar ? ' ON DELETE ' + f.al_borrar : ''}`));
     (t.checks || []).forEach(c => partes.push(`    CONSTRAINT ${c.nombre} ${c.definicion}`));
-    return `CREATE TABLE ${t.nombre} (\n${partes.join(',\n')}\n);` + t.indices.map(i => `\n${i.definicion};`).join('');
+    return `CREATE TABLE ${t.nombre} (\n${partes.join(',\n')}\n)${t.particion ? ' ' + t.particion : ''};` + t.indices.map(i => `\n${i.definicion};`).join('') + extras(t.nombre, t);
   }
 
   // ---------------------------------------------------------------- funciones, vistas, triggers, tipos
@@ -208,12 +222,15 @@
     const out = [];
     esquema.tipos.forEach(t => out.push({ tipo: 'tipo', nombre: t.nombre, ddl: `CREATE TYPE ${t.nombre} AS ENUM (${t.valores.map(v => `'${v.replace(/'/g, "''")}'`).join(', ')});`,
       detalle: t.valores.join(', ') }));
+    esquema.dominios.forEach(d => out.push({ tipo: 'tipo', nombre: d.nombre, detalle: d.base,
+      ddl: `CREATE DOMAIN ${d.nombre} AS ${d.base}${d.defecto ? ' DEFAULT ' + d.defecto : ''}${d.no_nulo ? ' NOT NULL' : ''}` +
+        (d.checks || []).map(c => `\n    CONSTRAINT ${c.nombre} ${c.definicion}`).join('') + ';' + extras(d.nombre, d) }));
     esquema.funciones.forEach(f => out.push({ tipo: f.procedimiento ? 'procedimiento' : 'funcion', nombre: `${f.nombre}(${f.tipos})`,
-      ddl: f.definicion.replace(/[\s;]+$/, '') + ';', detalle: f.procedimiento ? '' : '→ ' + f.retorno,
+      ddl: f.definicion.replace(/[\s;]+$/, '') + ';' + extras(`${f.nombre}(${f.tipos})`, f), detalle: f.procedimiento ? '' : '→ ' + f.retorno,
       alerta: f.security_definer && !f.search_path ? 'SECURITY DEFINER sin search_path' : '', depende: f.depende || [] }));
     esquema.vistas.forEach(v => out.push({ tipo: v.materializada ? 'vista_materializada' : 'vista', nombre: v.nombre,
       ddl: `CREATE ${v.materializada ? 'MATERIALIZED VIEW' : 'VIEW'} ${v.nombre}${v.opciones ? ` WITH (${v.opciones})` : ''} AS\n${v.definicion};` +
-        (v.indices || []).map(i => `\n${i.definicion};`).join(''),
+        (v.indices || []).map(i => `\n${i.definicion};`).join('') + extras(v.nombre, v),
       depende: v.depende || [] }));
     esquema.triggers.forEach(t => out.push({ tipo: 'trigger', nombre: `${t.nombre} ON ${t.tabla}`, tabla: t.tabla,
       ddl: t.definicion + ';' + (t.desactivado ? `\nALTER TABLE ${t.tabla} DISABLE TRIGGER ${t.nombre};` : ''),

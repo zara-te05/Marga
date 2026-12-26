@@ -238,7 +238,7 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 		}
 	}
 	for _, v := range ordenarVistas(nuevas) {
-		crearVistas = append(crearVistas, strings.TrimRight(DDLVista(v), "\n"))
+		crearVistas = append(crearVistas, strings.TrimRight(crearVista(v), "\n"))
 	}
 
 	// ---- Triggers (MySQL los borra solo cuando se borra su tabla)
@@ -261,12 +261,15 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 		}
 	}
 
+	x := planificarExtras(a, b)
+	avisos = append(avisos, x.avisos...)
+
 	var todo []string
 	for _, grupo := range [][]string{
-		quitarTriggers, quitarVistas, quitarRutinas,
+		x.quitar, quitarTriggers, quitarVistas, quitarRutinas,
 		quitarFKs, quitarChecks, quitarIdx, borrar,
-		crear, columnas, pks, ponerIdx, ponerChecks, ponerFKs,
-		crearRutinas, crearVistas, crearTriggers,
+		crear, columnas, pks, ponerIdx, x.particionar, ponerChecks, ponerFKs,
+		crearRutinas, crearVistas, crearTriggers, x.finales,
 	} {
 		todo = append(todo, grupo...)
 	}

@@ -39,6 +39,7 @@ func (Motor) BorrarBase(ctx context.Context, cadena, nombre string) error {
 		return err
 	}
 	defer db.Close()
+	olvidarPermisos(ctx, db, nombre)
 	_, err = db.ExecContext(ctx, "DROP DATABASE IF EXISTS "+citar(nombre))
 	return err
 }
