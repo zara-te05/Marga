@@ -10,7 +10,7 @@ Orden sugerido: de arriba abajo.
 
 - [x] Commits por tema y `fase-seguridad` en `main` (PR #2 y #3).
 - [x] Los `.sql` y la guía de estudio, en `docs/bd/`; `bin/` está en `.gitignore`.
-- [ ] Llevar a `main` la corrección de SQL Server (`9c4b8fc`) y la rama `sandbox`, con el CI en verde.
+- [x] La corrección de SQL Server y la rama `sandbox`, en `main` (PR #4).
 
 ## 2. Sandbox: base virtual efímera
 
@@ -55,7 +55,7 @@ Crear, trabajar, decidir y destruir siempre. Lo que se sube es la migración, no
 ## 7. Publicación
 
 - [ ] Crear los repos `scoop-marga` y `homebrew-tap`, el fork de `winget-pkgs` y el secreto `MARGA_PUBLICAR_TOKEN`.
-- [ ] Elegir licencia (hoy `Proprietary`).
+- [x] Licencia Apache 2.0, con los avisos de terceros dentro de los paquetes y la imagen.
 - [ ] Siguiente tag (ya existen `v0.1.0` y `v0.2.0`) y comprobar el workflow Release y la imagen Docker.
 
 ## 8. Opcional

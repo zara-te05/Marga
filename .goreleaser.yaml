@@ -53,7 +53,7 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    files: [README.md, docs/cli.md]
+    files: [LICENSE, NOTICE, LICENCIAS-TERCEROS.txt, README.md, docs/cli.md]
 
   - id: marga-server
     ids: [marga-server]
@@ -62,7 +62,7 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    files: [README.md, .env.example, docs/servidor.md]
+    files: [LICENSE, NOTICE, LICENCIAS-TERCEROS.txt, README.md, .env.example, docs/servidor.md]
 
 checksum:
   name_template: checksums.txt
@@ -85,7 +85,7 @@ scoops:
     name: marga
     homepage: https://github.com/zara-te05/Marga
     description: Control de versiones para bases de datos, como git
-    license: Proprietary # cámbiala si el proyecto adopta una licencia (MIT, Apache-2.0…)
+    license: Apache-2.0
     skip_upload: auto
     repository:
       owner: zara-te05
@@ -103,7 +103,9 @@ winget:
     package_identifier: zara-te05.Marga
     short_description: Control de versiones para bases de datos, como git
     homepage: https://github.com/zara-te05/Marga
-    license: Proprietary # winget la exige; cámbiala junto con la de scoops
+    license: Apache-2.0
+    license_url: https://github.com/zara-te05/Marga/blob/main/LICENSE
+    copyright: Copyright 2026 zara-te05
     skip_upload: auto
     commit_author:
       name: marga-releases

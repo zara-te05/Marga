@@ -122,3 +122,9 @@ git push origin v0.4.0
 
 `marga version` y `/api/health` muestran la versión de cada binario; `marga version` además
 avisa cuando hay una más nueva.
+
+## Licencia
+
+Marga es software libre bajo la [licencia Apache 2.0](LICENSE). Las licencias del software de terceros
+que va dentro de los ejecutables están en [LICENCIAS-TERCEROS.txt](LICENCIAS-TERCEROS.txt); si cambias
+las dependencias, regenéralo con `scripts/licencias.sh`.
