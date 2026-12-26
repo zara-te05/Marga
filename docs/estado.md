@@ -163,8 +163,7 @@ Tiene dos piezas:
 
 - [ ] Publicar el primer release con Scoop, winget y Homebrew: la configuración está en
       `.goreleaser.yaml`; falta crear los repos `scoop-marga` y `homebrew-tap`, el fork de
-      `winget-pkgs` y el secreto `MARGA_PUBLICAR_TOKEN` (ver el comentario al inicio del archivo),
-      y elegir la licencia (hoy dice `Proprietary`).
+      `winget-pkgs` y el secreto `MARGA_PUBLICAR_TOKEN` (ver el comentario al inicio del archivo).
 
 ### Esquema
 

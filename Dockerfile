@@ -16,6 +16,8 @@ RUN CGO_ENABLED=0 go build -trimpath \
 # Sin shell ni paquetes: solo el binario, corriendo como usuario sin privilegios.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=compilar /marga-server /marga-server
+COPY LICENSE NOTICE LICENCIAS-TERCEROS.txt /licencias/
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 ENV MARGA_ADDR=:8080
 EXPOSE 8080
 USER nonroot:nonroot
