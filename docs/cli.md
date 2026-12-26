@@ -286,7 +286,23 @@ DDL de los objetos que cambió (tablas, funciones, vistas, triggers, tipos). Por
 
 Genera tablas (incluidas `serial` e `IDENTITY`), columnas (tipo, NULL, DEFAULT), llave primaria,
 llaves foráneas, índices y CHECK; funciones y procedimientos, vistas y vistas materializadas (con sus
-índices), triggers y tipos ENUM. Un renombre lo ve como borrar + crear: corrígelo a mano con `RENAME`.
+índices), triggers y tipos ENUM.
+
+**Renombres.** Para una base, renombrar se ve igual que borrar y crear, y así se perderían los datos en
+los demás entornos. En una terminal, Marga pregunta cuando algo parece un renombre; en CI solo sugiere la
+opción exacta. Nunca lo asume. También se lo puedes decir (la opción se puede repetir):
+
+```
+marga commit "renombrar telefono" --renombrar clientes.tel=telefono
+marga commit "renombrar tabla" --renombrar clientes=personas
+marga commit "renombrar estado" --renombrar tipo:estado.nuevo=creado     # valor de un ENUM
+```
+
+En MySQL y SQL Server no se puede renombrar una columna que usa un CHECK o una columna calculada (en SQL
+Server tampoco si la usa un índice filtrado o algo con `SCHEMABINDING`): Marga lo dice y se escribe a mano.
+
+**Índices sin bloquear (PostgreSQL).** `marga commit "indice por correo" --concurrente` escribe
+`CREATE INDEX CONCURRENTLY` fuera de una transacción. Solo si el índice es el único cambio.
 
 **El orden.** PostgreSQL no deja cambiar el tipo de una columna que usa una vista, ni borrar una
 función que usa un trigger. Marga lee las dependencias (`pg_depend`) y escribe el SQL así:
@@ -304,9 +320,9 @@ El DOWN hace exactamente lo inverso. Detalles:
   `SET LOCAL check_function_bodies = off` (como `pg_dump`): el cuerpo puede usar tablas creadas más abajo.
 - **Vistas:** una vista se quita y se vuelve a crear si cambia ella, o algo de lo que depende (una
   columna que cambia de tipo o desaparece, una función que se recrea, otra vista). Pierde sus `GRANT`.
-- **ENUM:** agregar valores sí (`ADD VALUE … BEFORE …`, en su lugar). Quitar, renombrar o reordenar
-  valores no se puede de forma segura: Marga avisa y deja un comentario `-- marga: …` para hacerlo a
-  mano. Por eso el DOWN de una migración que agrega un valor no lo quita (`marga verificar` lo señala).
+- **ENUM:** agregar valores usa `ADD VALUE … BEFORE …`, en su lugar. Quitar o reordenar valores recrea el
+  tipo y convierte las columnas que lo usan (reescribe esas tablas). Si alguna fila todavía tiene un valor
+  que se quita, la migración falla y se deshace completa: actualiza esas filas antes.
 - **Fuera de alcance por ahora:** secuencias sueltas, extensiones, permisos (`GRANT`) y esquemas
   distintos de `public` (las tablas de otros esquemas sí se siguen, como antes).
 
@@ -438,6 +454,49 @@ jobs:
         env:
           MARGA_VERIFICAR_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
 ```
+
+## `marga sandbox`: una base virtual para probar antes de subir
+
+Como un contenedor desechable, pero para tu esquema: una base **aislada y temporal** donde
+haces cambios sin tocar `dev`. Si todo funciona la aceptas; si no, la descartas. En los dos
+casos la base virtual se destruye. Funciona con PostgreSQL, MySQL y SQL Server.
+
+```
+marga sandbox crear                        # base nueva con las migraciones que ya tiene dev
+marga commit --env sandbox "agregar rfc"   # cambia la base virtual (marga sql -e sandbox) y genera la migración
+marga sandbox probar                       # aplica, revierte y vuelve a aplicar; revisa el riesgo
+marga sandbox aceptar                      # prueba, aplica en dev y destruye el sandbox
+marga sandbox descartar                    # destruye el sandbox sin dejar rastro
+```
+
+- **Lo que se acepta es la migración**, es decir los archivos de `migrations/`, no la base
+  virtual. El sandbox se crea **sin datos**: se arma aplicando las migraciones del entorno de
+  origen (y los objetos repetibles de `sql/`). Con `--seeds` también carga `seeds/`.
+- `crear` toma las migraciones aplicadas en el entorno de origen (`--env`, por defecto `dev`). Las
+  que estén **pendientes** ahí cuentan como nuevas, así que también sirve para probar lo que
+  trajiste con `pull` antes de hacer `marga up`.
+- El sandbox es un entorno más, llamado `sandbox`: funcionan `commit`, `up`, `down`, `status`,
+  `drift`, `sql` y `esquema` con `--env sandbox`. Sin `--env`, Marga sigue usando `dev`. Nunca
+  se reporta al servidor.
+- `probar`: (1) aplica lo pendiente, (2) revisa el riesgo, (3) revierte todo lo nuevo y comprueba
+  que la base queda **idéntica** a como se creó el sandbox, (4) lo vuelve a aplicar y comprueba que
+  el esquema es el mismo. Sale con error si algo falla (también por riesgo ALTO, salvo
+  `--permitir-riesgo`).
+- `aceptar` corre `probar` (se salta con `--sin-probar`), aplica las migraciones nuevas en el
+  entorno de origen y destruye el sandbox. Si el origen es compartido o de producción **no lo toca**:
+  te dice el `marga up` que falta. `--sin-aplicar` solo destruye; `--push` ejecuta `marga push` al final.
+  Si las pruebas fallan no se acepta nada y el sandbox sigue ahí.
+- `descartar` borra la base y el entorno. Las migraciones que generaste quedan en `migrations/`
+  (git las puede deshacer); con `--borrar-migraciones` también se borran.
+- `limpiar` borra las bases `marga_sbx_*` que hayan quedado huérfanas en el servidor (por ejemplo si
+  se cerró la terminal a la mitad de `crear`). `--simular` solo las lista.
+- Si cambiaste el sandbox y no hiciste `marga commit`, `probar` y `aceptar` se detienen: esos cambios se
+  perderían. `aceptar` también se detiene si `dev` tiene drift.
+- Solo hay un sandbox a la vez; `marga sandbox` sin subcomando muestra el estado.
+- Necesita permiso para crear bases en el servidor, igual que `marga verificar`
+  (PostgreSQL `CREATEDB`, MySQL `CREATE`/`DROP`, SQL Server `dbcreator`).
+- Con MySQL, que no deshace el DDL, un `down` que falla deja el sandbox a medias: no importa, es
+  desechable; es justo el momento de enterarse.
 
 ## Una base de datos por rama
 
