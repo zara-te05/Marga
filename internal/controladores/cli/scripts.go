@@ -175,7 +175,7 @@ Cada seed se ejecuta una sola vez por base. Si lo editas, no se repite solo
 			return err
 		}
 		defer m.Close()
-		if !sigueRamas(nombre, e) {
+		if !esPersonal(nombre, e) {
 			return sugerencia.Nuevof("marga seed --env dev", "%s es un entorno compartido: los datos de prueba solo van en entornos personales (dev, local)", nombre)
 		}
 		seeds, err := p.Seeds()
@@ -291,7 +291,7 @@ tablas, columnas y palabras clave, \d lista los objetos, \d NOMBRE muestra su DD
 			return err
 		}
 		defer m.Close()
-		if !sigueRamas(nombre, e) && sqlFlags.guardar && !migFlags.si {
+		if !esPersonal(nombre, e) && sqlFlags.guardar && !migFlags.si {
 			return sugerencia.Nuevof(`mejor guarda el cambio como migración (marga new "…"); si de verdad quieres, repite con --si`, "%s es compartido y no confirmaste guardar cambios ahí", nombre)
 		}
 		donde := baseMostrada(e, nombre)

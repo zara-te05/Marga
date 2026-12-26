@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/zara-te05/Marga/internal/datos/gitlocal"
 	"github.com/zara-te05/Marga/internal/datos/migrador"
+	"github.com/zara-te05/Marga/internal/datos/motor"
 	"github.com/zara-te05/Marga/internal/datos/proyecto"
 	"github.com/zara-te05/Marga/internal/datos/ramabd"
 	"github.com/zara-te05/Marga/internal/modelos/sugerencia"
@@ -50,10 +51,25 @@ func ramaDeTrabajo(p *proyecto.Proyecto) string {
 	return p.Config.Rama
 }
 
-// sigueRamas: solo los entornos personales de PostgreSQL tienen una base por rama.
+// sigueRamas: solo los entornos personales tienen una base por rama.
 // staging y prod (compartidos) nunca se ramifican.
 func sigueRamas(nombre string, e proyecto.Entorno) bool {
-	return nombre != nombreSandbox && !e.Compartido && !esProduccion(nombre) && (e.Motor == "" || e.Motor == "postgresql")
+	_, ok := motorConRamas(e)
+	return ok && nombre != nombreSandbox && !e.Compartido && !esProduccion(nombre)
+}
+
+// esPersonal: una base donde se puede escribir sin confirmar (la de cada quien, o el sandbox).
+func esPersonal(nombre string, e proyecto.Entorno) bool {
+	return nombre == nombreSandbox || !e.Compartido && !esProduccion(nombre)
+}
+
+func motorConRamas(e proyecto.Entorno) (motor.ConRamas, bool) {
+	m, err := motor.De(e.Motor)
+	if err != nil {
+		return nil, false
+	}
+	r, ok := m.(motor.ConRamas)
+	return r, ok
 }
 
 // ramaPrincipal: la rama dueña de la base de la cadena de conexión. Se decide una vez
@@ -111,7 +127,8 @@ func resolverRama(ctx context.Context, c *cobra.Command, p *proyecto.Proyecto, n
 	if err != nil {
 		return e, err
 	}
-	baseP, err := ramabd.BaseDeURL(urlP)
+	mot, _ := motorConRamas(e)
+	baseP, err := mot.BaseDeCadena(urlP)
 	if err != nil {
 		return e, fmt.Errorf("%s: %w", nombre, err)
 	}
@@ -122,7 +139,7 @@ func resolverRama(ctx context.Context, c *cobra.Command, p *proyecto.Proyecto, n
 		return e.ConRama(e.URL, rama, baseP, ""), nil
 	}
 
-	admin, err := ramabd.AbrirAdmin(ctx, urlP)
+	admin, err := mot.Servidor(ctx, urlP)
 	if err != nil {
 		return e, fmt.Errorf("%s: %w", nombre, err)
 	}
@@ -139,7 +156,7 @@ func resolverRama(ctx context.Context, c *cobra.Command, p *proyecto.Proyecto, n
 		}
 	}
 	if br == nil {
-		br, err = crearBaseRama(ctx, c, p, repo, admin, local, nombre, urlP, baseP, rama, principal, locales)
+		br, err = crearBaseRama(ctx, c, p, repo, mot, admin, local, nombre, e.Motor, urlP, baseP, rama, principal, locales)
 		if err != nil {
 			return e, err
 		}
@@ -149,7 +166,7 @@ func resolverRama(ctx context.Context, c *cobra.Command, p *proyecto.Proyecto, n
 	if err := p.GuardarLocal(local); err != nil {
 		return e, err
 	}
-	u, err := ramabd.ConBase(urlP, br.Base)
+	u, err := mot.ConBase(urlP, br.Base)
 	if err != nil {
 		return e, err
 	}
@@ -159,8 +176,8 @@ func resolverRama(ctx context.Context, c *cobra.Command, p *proyecto.Proyecto, n
 // crearBaseRama crea la base de `rama`: copia (con datos) de la base de su rama de
 // origen, o vacía si se pidió --vacia o si la copia traería migraciones que esta
 // rama no conoce (la rama nació de un main más viejo).
-func crearBaseRama(ctx context.Context, c *cobra.Command, p *proyecto.Proyecto, repo *gitlocal.Repo, admin *ramabd.Admin,
-	local *proyecto.Local, nombre, urlP, baseP, rama, principal string, locales []proyecto.Migracion) (*proyecto.BaseRama, error) {
+func crearBaseRama(ctx context.Context, c *cobra.Command, p *proyecto.Proyecto, repo *gitlocal.Repo, mot motor.ConRamas, admin ramabd.Servidor,
+	local *proyecto.Local, nombre, nombreMotor, urlP, baseP, rama, principal string, locales []proyecto.Migracion) (*proyecto.BaseRama, error) {
 
 	nuevo := ramabd.Nombre(baseP, rama)
 	for _, r := range local.Ramas(nombre) {
@@ -211,11 +228,11 @@ func crearBaseRama(ctx context.Context, c *cobra.Command, p *proyecto.Proyecto, 
 
 	vacia := ramaBDFlags.vacia
 	if !vacia {
-		urlO, err := ramabd.ConBase(urlP, baseO)
+		urlO, err := mot.ConBase(urlP, baseO)
 		if err != nil {
 			return nil, err
 		}
-		ajenas, err := migracionesAjenas(ctx, urlO, locales)
+		ajenas, err := migracionesAjenas(ctx, nombreMotor, urlO, locales)
 		if err != nil {
 			return nil, fmt.Errorf("no se pudo revisar la base %s antes de copiarla: %w", baseO, err)
 		}
@@ -264,8 +281,8 @@ func crearBaseRama(ctx context.Context, c *cobra.Command, p *proyecto.Proyecto, 
 
 // migracionesAjenas lista las migraciones aplicadas en una base que no están (o
 // son distintas) en los archivos locales: copiar esa base daría un historial roto.
-func migracionesAjenas(ctx context.Context, url string, locales []proyecto.Migracion) ([]string, error) {
-	m, err := migrador.Abrir(ctx, proyecto.Entorno{URL: url, Motor: "postgresql"})
+func migracionesAjenas(ctx context.Context, nombreMotor, url string, locales []proyecto.Migracion) ([]string, error) {
+	m, err := migrador.Abrir(ctx, proyecto.Entorno{URL: url, Motor: nombreMotor})
 	if err != nil {
 		return nil, err
 	}
@@ -356,16 +373,20 @@ func abrirRamas(necesitaGit bool) (*ctxRamas, error) {
 }
 
 // admin abre la conexión de mantenimiento del entorno y devuelve su base principal.
-func adminDe(ctx context.Context, e proyecto.Entorno) (*ramabd.Admin, string, string, error) {
+func adminDe(ctx context.Context, e proyecto.Entorno) (ramabd.Servidor, string, string, error) {
 	u, err := e.URLReal()
 	if err != nil {
 		return nil, "", "", err
 	}
-	baseP, err := ramabd.BaseDeURL(u)
+	mot, ok := motorConRamas(e)
+	if !ok {
+		return nil, "", "", fmt.Errorf("%s no tiene bases por rama", e.Motor)
+	}
+	baseP, err := mot.BaseDeCadena(u)
 	if err != nil {
 		return nil, "", "", err
 	}
-	a, err := ramabd.AbrirAdmin(ctx, u)
+	a, err := mot.Servidor(ctx, u)
 	return a, baseP, u, err
 }
 
@@ -381,7 +402,10 @@ la rama principal usa la de la cadena de conexión y las demás una copia,
   marga ramas reiniciar             vuelve a crear la base de la rama actual
   marga ramas limpiar               borra las bases de ramas que ya no existen en git
 
-Marga marca cada base que crea (COMMENT ON DATABASE) y solo borra bases con esa marca.`,
+Funciona con PostgreSQL, MySQL y SQL Server. En MySQL los datos se copian tabla por tabla,
+así que una base grande tarda; marga up --vacia la crea sin datos.
+
+Marga marca cada base que crea y solo borra bases con esa marca.`,
 	Args: cobra.NoArgs,
 	RunE: func(c *cobra.Command, args []string) error {
 		ctx := context.Background()

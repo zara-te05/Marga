@@ -22,7 +22,7 @@ import (
 )
 
 // Tablas internas de Marga que no forman parte del esquema del usuario.
-var internas = map[string]bool{"marga_history": true, "marga_esquema": true, "marga_scripts": true}
+var internas = map[string]bool{"marga_history": true, "marga_esquema": true, "marga_scripts": true, tablaRama: true}
 
 // consultar corre una consulta y llama a f por cada fila.
 func consultar(ctx context.Context, q Querier, consulta string, f func(*sql.Rows) error, args ...any) error {

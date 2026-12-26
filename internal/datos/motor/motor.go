@@ -14,6 +14,7 @@ import (
 	"github.com/zara-te05/Marga/internal/datos/motor/mysql"
 	"github.com/zara-te05/Marga/internal/datos/motor/postgres"
 	"github.com/zara-te05/Marga/internal/datos/motor/sqlserver"
+	"github.com/zara-te05/Marga/internal/datos/ramabd"
 	"github.com/zara-te05/Marga/internal/modelos/esquema"
 )
 
@@ -75,6 +76,15 @@ type ConTemporales interface {
 // esquema adoptado (esquemas, extensiones…). Opcional.
 type ConPreparacion interface {
 	Preparacion(ctx context.Context, q Querier) (crear, quitar []string, err error)
+}
+
+// ConRamas: el motor sabe darle una base a cada rama de git. Opcional.
+type ConRamas interface {
+	// BaseDeCadena y ConBase leen y cambian la base de una cadena de conexión.
+	BaseDeCadena(cadena string) (string, error)
+	ConBase(cadena, base string) (string, error)
+	// Servidor abre la conexión de mantenimiento con la que se crean, copian y borran bases.
+	Servidor(ctx context.Context, cadena string) (ramabd.Servidor, error)
 }
 
 var motores = map[string]Motor{

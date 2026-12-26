@@ -26,7 +26,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/zara-te05/Marga/internal/datos/migrador"
 	"github.com/zara-te05/Marga/internal/datos/proyecto"
-	"github.com/zara-te05/Marga/internal/datos/ramabd"
 	"github.com/zara-te05/Marga/internal/modelos/riesgo"
 )
 
@@ -127,7 +126,8 @@ func entornoSinCrear(p *proyecto.Proyecto, nombre string, e proyecto.Entorno) (p
 	if err != nil {
 		return e, "", err
 	}
-	baseP, err := ramabd.BaseDeURL(urlP)
+	mot, _ := motorConRamas(e)
+	baseP, err := mot.BaseDeCadena(urlP)
 	if err != nil {
 		return e, "", err
 	}
@@ -138,7 +138,7 @@ func entornoSinCrear(p *proyecto.Proyecto, nombre string, e proyecto.Entorno) (p
 	if br == nil {
 		return e, fmt.Sprintf("La rama %s todavía no tiene su base en %s: u la crea (copiando %s) y aplica lo pendiente.", rama, nombre, principal), nil
 	}
-	u, err := ramabd.ConBase(urlP, br.Base)
+	u, err := mot.ConBase(urlP, br.Base)
 	if err != nil {
 		return e, "", err
 	}
