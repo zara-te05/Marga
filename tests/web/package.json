@@ -1,0 +1,14 @@
+{
+  "name": "marga-pruebas-web",
+  "private": true,
+  "description": "Pruebas de punta a punta de la web con Playwright (ver README.md)",
+  "type": "module",
+  "scripts": {
+    "navegador": "playwright install chromium",
+    "test": "playwright test",
+    "ver": "playwright test --ui"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}

@@ -122,6 +122,8 @@ Tiene dos piezas:
       esquema (`modelos/esquema`) no depende de ningún motor.
 - [x] Pruebas en `tests/`: `unit` (sin base), `integracion` y `e2e` (necesitan PostgreSQL,
       `MARGA_TEST_DB_URL`). `make probar`, `probar-integracion`, `probar-e2e`, `probar-todo`.
+- [x] La web se prueba en un navegador con Playwright (`tests/web`, `make probar-web`): todas las
+      pantallas, el modo demo y el recorrido `push` → aprobar en la web → `up`.
 - [x] CI en GitHub Actions con las tres etapas separadas; releases con GoReleaser.
 
 ---
@@ -187,7 +189,6 @@ Tiene dos piezas:
 
 ### Calidad
 
-- [ ] Más pruebas e2e de la web (hoy las e2e cubren la CLI contra un servidor real).
 - [ ] Pruebas de integración en Windows (hoy ahí corren solo las unitarias; en macOS solo se compila).
 
 ---
