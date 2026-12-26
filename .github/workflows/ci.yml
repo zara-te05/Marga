@@ -147,7 +147,7 @@ jobs:
         run: mkdir -p /tmp/salida && go build -o /tmp/salida/ ./cmd/...
 
   css:
-    name: CSS al día
+    name: CSS y editor al día
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -160,3 +160,9 @@ jobs:
           npm install --no-audit --no-fund
           npm run css
           git diff --exit-code -- assets/css/marga.css || (echo "marga.css no está al día: corre 'cd internal/vistas/web && npm run css' y súbelo"; exit 1)
+      - name: Regenerar el editor de marga desktop y comparar
+        working-directory: internal/vistas/escritorio/fuente
+        run: |
+          npm ci --no-audit --no-fund
+          npm run editor
+          git diff --exit-code -- ../editor.js || (echo "editor.js no está al día: corre 'cd internal/vistas/escritorio/fuente && npm ci && npm run editor' y súbelo"; exit 1)

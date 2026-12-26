@@ -25,6 +25,32 @@ nueva, con el comando para actualizar (`winget upgrade`, `scoop update`, `brew u
   argumentos muestra la ayuda. Para autocompletar comandos: `marga completion powershell` (o bash, zsh, fish).
 - `marga ui` → panel interactivo: entornos, migraciones, SQL, riesgo y drift (ver abajo).
 - `marga sql` → consola de SQL en tu base, con historial y autocompletado.
+- `marga desktop` → la app: lo mismo en una ventana, con editor de SQL (ver abajo).
+
+## `marga desktop`: la app
+
+`marga desktop` abre Marga en una ventana. No necesita servidor ni internet. Desde cualquier carpeta sirve:
+si no hay un proyecto ahí, eliges uno o lo creas en la ventana.
+
+- **Bases:** el estado de cada entorno, qué falta aplicar, su drift y botones para aplicar, revertir, probar
+  todas las migraciones en una base desechable o adoptar una base que ya tenía tablas.
+- **Editor:** los archivos de `migrations/`, `sql/` y `seeds/`, las tablas de tu base y una pestaña *Consulta*
+  para probar SQL. Autocompleta tus tablas y columnas. Ctrl+Enter ejecuta lo seleccionado (o todo) y Ctrl+S guarda.
+- **Cambios:** lo que cambiaste en tu base, el UP y el DOWN que saldrían, los renombres que Marga sospecha y
+  un botón para crear la migración (`marga commit`).
+
+Lo que conviene saber:
+
+- **El SQL se deshace al terminar**, como en `marga sql`, salvo que marques *Guardar en la base*.
+- **En las bases compartidas solo se consulta** (la transacción es de solo lectura; en SQL Server, que no tiene,
+  lo que cambie se deshace). Aplicar o revertir ahí pide escribir el nombre del entorno.
+- Los botones corren el comando real de la CLI y enseñan su salida: da igual si usas la app o la terminal.
+- Si otro programa o git cambió un archivo que tienes abierto, la app avisa antes de pisarlo.
+- La app corre en `127.0.0.1` y solo la usa la ventana que se abre: su dirección lleva una clave que cambia
+  cada vez. No la compartas. Se cierra con Ctrl+C en la terminal.
+
+Usa Edge, Chrome, Brave o Chromium en modo app; si no hay ninguno, tu navegador de siempre. Con
+`--navegador` se abre en una pestaña y con `--sin-abrir` solo muestra la dirección.
 
 ## `marga ui`: el panel
 
@@ -624,8 +650,8 @@ marga up --env prod --si
 ## MySQL
 
 Todo lo de esta guía funciona igual con MySQL 8.0 (`commit`, `up`, `down`, `status`,
-`drift`, `esquema`, `adoptar`, `verificar`, `revisar`, repetibles, seeds y `marga sql`),
-salvo las bases por rama. La cadena puede ir en cualquiera de las dos formas comunes;
+`drift`, `esquema`, `adoptar`, `verificar`, `revisar`, repetibles, seeds y `marga sql`).
+La cadena puede ir en cualquiera de las dos formas comunes;
 Marga reconoce el motor por ella:
 
 ```
