@@ -417,3 +417,41 @@ func (c *Cliente) Entorno(repo int64, nombre string) (*EstadoEntorno, error) {
 	}
 	return &e, nil
 }
+
+// ---------------------------------------------------------------- Objetos repetibles
+
+type ArchivoRepetible struct {
+	Archivo string `json:"archivo"`
+	SQL     string `json:"sql"`
+}
+
+type CambiosRepetibles struct {
+	Nuevos    []string `json:"nuevos"`
+	Cambiados []string `json:"cambiados"`
+	Quitados  []string `json:"quitados"`
+}
+
+// Repetible: una versión de un archivo de sql/ y si está aprobada.
+type Repetible struct {
+	Archivo        string `json:"archivo"`
+	Checksum       string `json:"checksum"`
+	Aprobaciones   int    `json:"aprobaciones"`
+	CambiosPedidos int    `json:"cambios_pedidos"`
+}
+
+// EnviarRepetibles deja la rama del servidor con estos archivos de sql/.
+func (c *Cliente) EnviarRepetibles(repo int64, rama string, archivos []ArchivoRepetible) (CambiosRepetibles, error) {
+	var r CambiosRepetibles
+	return r, c.do("PUT", fmt.Sprintf("/repos/%d/repetibles", repo), map[string]any{"rama": rama, "archivos": archivos}, &r)
+}
+
+func (c *Cliente) EstadoRepetibles(repo int64, checksums []string) ([]Repetible, error) {
+	var rs []Repetible
+	return rs, c.do("POST", fmt.Sprintf("/repos/%d/repetibles/estado", repo), map[string]any{"checksums": checksums}, &rs)
+}
+
+// SinRepetibles: el servidor es de una versión que todavía no los conoce.
+func SinRepetibles(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusNotFound && strings.Contains(e.Msg, "no conoce esta operación")
+}

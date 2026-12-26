@@ -250,17 +250,11 @@ var upCmd = &cobra.Command{
 		for _, mig := range pendientes {
 			mostrarRiesgo(c, mig.ID(), riesgo.AnalizarMotor(e.Motor, mig.Up, mig.Down), false)
 		}
-		protegido, err := verificarAprobaciones(c, p, nombre, e, pendientes)
-		if err != nil {
+		if reps, err = verificarAprobaciones(c, p, nombre, e, pendientes, reps); err != nil {
 			return err
 		}
-		if protegido && len(reps) > 0 {
-			linea(c, "%s %s requiere aprobación y los objetos repetibles (sql/) todavía no se revisan en la web: no se aplican aquí.",
-				sAviso.Render("!"), nombre)
-			reps = nil
-			if len(pendientes) == 0 {
-				return nil
-			}
+		if len(pendientes) == 0 && len(reps) == 0 {
+			return nil
 		}
 
 		if migFlags.dryRun {
@@ -479,52 +473,84 @@ func mostrarRiesgo(c *cobra.Command, id string, hs []riesgo.Hallazgo, todos bool
 	}
 }
 
-// verificarAprobaciones: si el entorno está protegido en la web, cada migración
-// pendiente debe estar en el servidor y aprobada por alguien distinto a su autor.
-// Devuelve protegido=true si el entorno requiere aprobación.
-func verificarAprobaciones(c *cobra.Command, p *proyecto.Proyecto, nombre string, e proyecto.Entorno, pendientes []proyecto.Migracion) (bool, error) {
+// verificarAprobaciones: si el entorno está protegido en la web, cada migración pendiente y
+// cada objeto repetible por aplicar debe estar en el servidor y aprobado por alguien
+// distinto a su autor. Devuelve los repetibles que se pueden aplicar.
+func verificarAprobaciones(c *cobra.Command, p *proyecto.Proyecto, nombre string, e proyecto.Entorno, pendientes []proyecto.Migracion,
+	reps []migrador.FilaScript) ([]migrador.FilaScript, error) {
 	if p.Config.Servidor == "" || p.Config.RepoID == 0 {
-		return false, nil
+		return reps, nil
 	}
 	cli, cred, err := remoto.Conectado(p.Config.Servidor)
 	if err != nil {
-		return false, nil
+		return reps, nil
 	}
 	est, err := cli.Entorno(p.Config.RepoID, nombreReporte(nombre, e, cred))
 	if err != nil {
 		linea(c, "%s No se pudo comprobar si %s requiere aprobación: %v", sAviso.Render("!"), nombre, err)
-		return false, nil
+		return reps, nil
 	}
 	if est == nil || !est.RequiereAprobacion {
-		return false, nil
+		return reps, nil
 	}
-	if len(pendientes) == 0 {
-		return true, nil
-	}
-	hist, err := cli.Historial(p.Config.RepoID, ramaDeTrabajo(p))
-	if err != nil {
-		return true, fmt.Errorf("%s requiere aprobación y no pude leer el historial del servidor: %w", nombre, err)
-	}
-	porChecksum := map[string]remoto.Commit{}
-	for _, cm := range hist.Commits {
-		porChecksum[cm.Checksum] = cm
+	falta := func(que string, esta bool, aprobaciones, cambios int) string {
+		switch {
+		case !esta:
+			return que + ": no está en el servidor (súbelo con marga push)"
+		case cambios > 0 && aprobaciones == 0:
+			return que + ": le pidieron cambios"
+		case aprobaciones == 0:
+			return que + ": falta que alguien lo apruebe"
+		}
+		return ""
 	}
 	var faltan []string
-	for _, mig := range pendientes {
-		cm, ok := porChecksum[mig.Checksum]
-		switch {
-		case !ok:
-			faltan = append(faltan, mig.ID()+": no está en el servidor (súbela con marga push)")
-		case cm.CambiosPedidos > 0 && cm.Aprobaciones == 0:
-			faltan = append(faltan, mig.ID()+": le pidieron cambios")
-		case cm.Aprobaciones == 0:
-			faltan = append(faltan, mig.ID()+": nadie la ha aprobado")
+	if len(pendientes) > 0 {
+		hist, err := cli.Historial(p.Config.RepoID, ramaDeTrabajo(p))
+		if err != nil {
+			return nil, fmt.Errorf("%s requiere aprobación y no pude leer el historial del servidor: %w", nombre, err)
+		}
+		porChecksum := map[string]remoto.Commit{}
+		for _, cm := range hist.Commits {
+			porChecksum[cm.Checksum] = cm
+		}
+		for _, mig := range pendientes {
+			cm, ok := porChecksum[mig.Checksum]
+			if f := falta(mig.ID(), ok, cm.Aprobaciones, cm.CambiosPedidos); f != "" {
+				faltan = append(faltan, f)
+			}
+		}
+	}
+	if len(reps) > 0 {
+		sumas := make([]string, len(reps))
+		for i, r := range reps {
+			sumas[i] = r.Script.Checksum
+		}
+		estados, err := cli.EstadoRepetibles(p.Config.RepoID, sumas)
+		if remoto.SinRepetibles(err) {
+			linea(c, "%s %s requiere aprobación y este servidor todavía no revisa los objetos repetibles (sql/): no se aplican aquí. Actualiza marga-server.",
+				sAviso.Render("!"), nombre)
+			reps = nil
+		} else if err != nil {
+			return nil, fmt.Errorf("%s requiere aprobación y no pude consultar los objetos repetibles en el servidor: %w", nombre, err)
+		}
+		porClave := map[string]remoto.Repetible{}
+		for _, r := range estados {
+			porClave[r.Archivo+"\x00"+r.Checksum] = r
+		}
+		for _, r := range reps {
+			x, ok := porClave[r.Script.Archivo+"\x00"+r.Script.Checksum]
+			if f := falta(relRepetible(p, r.Script.Archivo), ok, x.Aprobaciones, x.CambiosPedidos); f != "" {
+				faltan = append(faltan, f)
+			}
 		}
 	}
 	if len(faltan) > 0 {
-		return true, sugerencia.Nuevof("pide a alguien del equipo que las apruebe en la web (Commits → Revisiones) y repite marga up",
-			"%s requiere que otra persona apruebe cada migración antes de aplicarla:\n  - %s", nombre, strings.Join(faltan, "\n  - "))
+		return nil, sugerencia.Nuevof("pide a alguien del equipo que los apruebe en la web (Commits para las migraciones, Repetibles para sql/) y repite marga up",
+			"%s requiere que otra persona apruebe cada cambio antes de aplicarlo:\n  - %s", nombre, strings.Join(faltan, "\n  - "))
 	}
-	linea(c, "%s Todas las migraciones pendientes están aprobadas (%s requiere aprobación)", sAcento.Render("✓"), nombre)
-	return true, nil
+	if len(pendientes)+len(reps) > 0 {
+		linea(c, "%s Todo lo pendiente está aprobado (%s requiere aprobación)", sAcento.Render("✓"), nombre)
+	}
+	return reps, nil
 }

@@ -143,7 +143,9 @@ func analizar(c *cobra.Command, crear bool) (*sincro, error) {
 var pushCmd = &cobra.Command{
 	Use:   "push",
 	Short: "Envía al servidor las migraciones locales que aún no tiene",
-	Args:  cobra.NoArgs,
+	Long: `Envía al servidor las migraciones que aún no tiene y el contenido actual de sql/ (los
+objetos repetibles), para que el equipo los vea y los revise en la web.`,
+	Args: cobra.NoArgs,
 	RunE: func(c *cobra.Command, args []string) error {
 		if local, err := avisarSiLocal(c, "push"); local || err != nil {
 			return err
@@ -186,8 +188,14 @@ var pushCmd = &cobra.Command{
 			}
 		}
 		if len(s.porEnviar) == 0 {
-			linea(c, "%s Nada que enviar: %s está al día con el servidor", sAcento.Render("✓"), s.rama)
-			return s.p.GuardarRemoto(s.mapa)
+			if err := s.p.GuardarRemoto(s.mapa); err != nil {
+				return err
+			}
+			envio, err := s.enviarRepetibles(c)
+			if err == nil && !envio {
+				linea(c, "%s Nada que enviar: %s está al día con el servidor", sAcento.Render("✓"), s.rama)
+			}
+			return err
 		}
 		head := ""
 		if s.hist.Head != nil {
@@ -222,9 +230,49 @@ var pushCmd = &cobra.Command{
 			linea(c, "%s Sin esquema: %s. Aplícalas con `marga up` antes de `push` para que la web vea sus tablas.",
 				sAviso.Render("!"), strings.Join(sinEsquema, ", "))
 		}
+		if _, err := s.enviarRepetibles(c); err != nil {
+			return err
+		}
 		linea(c, "%s Listo. Haz commit de .marga/remoto/ en tu repositorio", sAcento.Render("✓"))
 		return nil
 	},
+}
+
+// enviarRepetibles deja en la rama del servidor lo que hay en sql/. Devuelve si cambió algo.
+func (s *sincro) enviarRepetibles(c *cobra.Command) (bool, error) {
+	reps, err := s.p.Repetibles()
+	if err != nil {
+		return false, err
+	}
+	archivos := make([]remoto.ArchivoRepetible, len(reps))
+	for i, r := range reps {
+		archivos[i] = remoto.ArchivoRepetible{Archivo: r.Archivo, SQL: r.SQL}
+	}
+	r, err := s.cli.EnviarRepetibles(s.p.Config.RepoID, s.rama, archivos)
+	if remoto.SinRepetibles(err) {
+		if len(reps) > 0 {
+			linea(c, "%s El servidor es de una versión anterior y no recibe los objetos repetibles (sql/): actualiza marga-server.", sAviso.Render("!"))
+		}
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("no se pudieron enviar los objetos repetibles (sql/): %w", err)
+	}
+	total := len(r.Nuevos) + len(r.Cambiados) + len(r.Quitados)
+	if total == 0 {
+		return false, nil
+	}
+	linea(c, "Enviando %s a %s…", plural(total, "objeto repetible", "objetos repetibles"), sNegri.Render(s.rama))
+	for _, x := range []struct {
+		archivos   []string
+		marca, que string
+	}{{r.Nuevos, "↑", "nuevo"}, {r.Cambiados, "↑", "cambió"}, {r.Quitados, "−", "ya no está en sql/"}} {
+		sort.Strings(x.archivos)
+		for _, a := range x.archivos {
+			linea(c, "  %s %s %s", sAcento.Render(x.marca), relleno(relRepetible(s.p, a), 40), sTenue.Render(x.que))
+		}
+	}
+	return true, nil
 }
 
 // ---------------------------------------------------------------- pull

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html class="dark" lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <meta content="web_dashboard" name="shell-type">
+  <title>Repetibles — Marga</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/marga.css">
+  <link rel="stylesheet" href="../assets/css/marga-shared.css">
+</head>
+<body data-scope="project" data-page="repetibles" class="bg-marga-bg text-neutral-200 antialiased selection:bg-brand-violet selection:text-neutral-950 min-h-screen flex flex-col">
+
+  <header id="marga-header" class="sticky top-0 z-50 shrink-0 h-16"></header>
+
+  <main class="flex-1 w-full max-w-[1400px] mx-auto px-5 lg:px-8 py-8 flex flex-col gap-6">
+    <section class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold text-white tracking-tight">Objetos repetibles</h1>
+        <p class="text-sm text-neutral-400 mt-1">Las vistas y funciones de <span class="font-mono text-neutral-200">sql/</span>, que se vuelven a aplicar cada vez que cambian.</p>
+      </div>
+      <select id="r-rama" aria-label="Rama" class="hidden h-9 rounded-md bg-marga-surface border border-marga-border text-sm text-neutral-200 focus:ring-0"></select>
+    </section>
+
+    <div id="r-vacio" class="hidden rounded-lg border border-dashed border-marga-border p-8 text-sm text-neutral-400 flex flex-col gap-3">
+      <p class="text-white font-medium">Esta rama no tiene objetos repetibles.</p>
+      <p>Escribe la vista o función completa en un archivo de <span class="font-mono text-neutral-200">sql/</span> y envíala con <span class="font-mono text-neutral-200">marga push</span>:</p>
+      <pre class="rounded-md bg-marga-surface border border-marga-border px-3 py-2.5 font-mono text-xs text-neutral-200 whitespace-pre overflow-x-auto">marga new --repetible vistas/ventas
+marga push</pre>
+    </div>
+
+    <div id="r-contenido" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <aside class="lg:col-span-4 flex flex-col gap-2" id="r-lista"></aside>
+      <section class="lg:col-span-8 flex flex-col gap-6 min-w-0" id="r-detalle"></section>
+    </div>
+  </main>
+
+  <script src="../assets/js/marga-common.js"></script>
+  <script src="../assets/js/marga-demo.js"></script>
+  <script src="../assets/js/marga-api.js"></script>
+  <script src="../assets/js/marga-layout.js"></script>
+  <script src="../assets/js/revision.js"></script>
+  <script src="../assets/js/repetibles.js"></script>
+</body>
+</html>

@@ -92,9 +92,9 @@
       return copia(commitsDe(m[1]).filter(c => c.mensaje.toLowerCase().includes(q) || c.hash.startsWith(q) ||
         (c.autor || '').toLowerCase().includes(q)).map(c => ({ ...c, rango: 1 })));
     }
-    if ((m = p.match(/^\/repos\/(\d+)\/(commits|esquema|entornos)$/))) {
+    if ((m = p.match(/^\/repos\/(\d+)\/(commits|esquema|entornos|repetibles)$/))) {
       // Rama o commit sin grabar: se muestra lo de main.
-      const alt = { commits: '?branch=main', esquema: '?ref=main', entornos: '' }[m[2]];
+      const alt = { commits: '?branch=main', esquema: '?ref=main', entornos: '', repetibles: '?rama=main' }[m[2]];
       const v = datos[`GET /repos/${m[1]}/${m[2]}${alt}`];
       if (v) return copia(v);
     }
@@ -102,7 +102,7 @@
       const v = datos[clave('GET', `/repos/${m[1]}/diff?from=main&to=${encodeURIComponent(u.searchParams.get('to') || '')}`)];
       if (v) return copia(v);
     }
-    if ((m = p.match(/^\/repos\/(\d+)\/(colaboradores|auditoria|branches|entornos)$/))) return [];
+    if ((m = p.match(/^\/repos\/(\d+)\/(colaboradores|auditoria|branches|entornos|repetibles)$/))) return [];
     if (/^\/repos\/\d+$/.test(p)) throw error(404, 'repositorio no encontrado');
     throw error(404, 'Esto no está disponible en el modo demo');
   }

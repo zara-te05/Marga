@@ -2,7 +2,7 @@
  * Marga Layout
  * Dibuja la cabecera según dónde está el usuario:
  *  - <body data-scope="workspace">  fuera de un proyecto: Marga / Proyectos
- *  - <body data-scope="project" data-page="resumen|commits|esquema">
+ *  - <body data-scope="project" data-page="resumen|commits|repetibles|entornos|esquema">
  *        dentro de un proyecto: Marga / Proyectos / <Proyecto ▾>  + pestañas del proyecto
  * Requiere <header id="marga-header"> y marga-api.js cargado antes.
  */
@@ -26,6 +26,7 @@
   const tabs = [
     { id: 'resumen', label: 'Resumen', icon: 'space_dashboard', href: 'code.html' + q },
     { id: 'commits', label: 'Commits', icon: 'commit', href: 'commits.html' + q },
+    { id: 'repetibles', label: 'Repetibles', icon: 'autorenew', href: 'repetibles.html' + q },
     { id: 'entornos', label: 'Entornos', icon: 'dns', href: 'entornos.html' + q },
     { id: 'esquema', label: 'Esquema', icon: 'account_tree', href: 'esquema.html' + q },
     { id: 'ajustes', label: 'Ajustes', icon: 'settings', href: `proyectos.html?editar=${repoId}` }
@@ -84,7 +85,7 @@
     navigationRoutes.push({ name: 'Todos los proyectos', desc: 'Lista de proyectos del espacio de trabajo', path: 'proyectos.html', icon: 'folder' });
     navigationRoutes.push({ name: 'Cuenta y tokens', desc: 'Tus datos y tokens de acceso para la CLI', path: 'cuenta.html', icon: 'key' });
     if (scope === 'project') {
-      tabs.slice(0, 4).forEach(t => navigationRoutes.push({ name: t.label, desc: 'Proyecto actual', path: t.href, icon: t.icon }));
+      tabs.filter(t => t.id !== 'ajustes').forEach(t => navigationRoutes.push({ name: t.label, desc: 'Proyecto actual', path: t.href, icon: t.icon }));
     }
   }
 
@@ -104,7 +105,7 @@
       const env = document.getElementById('project-env');
       env.textContent = repo.entorno;
       if (repo.permiso !== 'admin') header.querySelector('[data-tab="ajustes"]')?.remove();
-      const label = { resumen: 'Resumen', commits: 'Commits', entornos: 'Entornos', esquema: 'Esquema' }[page] || '';
+      const label = { resumen: 'Resumen', commits: 'Commits', repetibles: 'Repetibles', entornos: 'Entornos', esquema: 'Esquema' }[page] || '';
       document.title = `${label ? label + ' · ' : ''}${repo.nombre} — Marga`;
       document.dispatchEvent(new CustomEvent('marga:repo', { detail: repo }));
 

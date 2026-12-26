@@ -35,17 +35,26 @@ func (s *Store) ListarRevisiones(ctx context.Context, hash string) ([]Revision, 
 	return out, rows.Err()
 }
 
-// Revisar registra (o actualiza) la revisión del usuario sobre un commit.
-func (s *Store) Revisar(ctx context.Context, u Usuario, repoID int64, ref, estado, comentario string) error {
+// validarRevision: las reglas comunes a revisar una migración o un objeto repetible.
+func validarRevision(estado, comentario string) (string, string, error) {
 	estado, comentario = strings.TrimSpace(estado), strings.TrimSpace(comentario)
 	if estado != "aprobado" && estado != "cambios" {
-		return errf(ErrInvalido, "estado debe ser 'aprobado' o 'cambios'")
+		return "", "", errf(ErrInvalido, "estado debe ser 'aprobado' o 'cambios'")
 	}
 	if estado == "cambios" && comentario == "" {
-		return errf(ErrInvalido, "explica qué cambios pides")
+		return "", "", errf(ErrInvalido, "explica qué cambios pides")
 	}
 	if len(comentario) > 4000 {
-		return errf(ErrInvalido, "el comentario es demasiado largo")
+		return "", "", errf(ErrInvalido, "el comentario es demasiado largo")
+	}
+	return estado, comentario, nil
+}
+
+// Revisar registra (o actualiza) la revisión del usuario sobre un commit.
+func (s *Store) Revisar(ctx context.Context, u Usuario, repoID int64, ref, estado, comentario string) error {
+	estado, comentario, err := validarRevision(estado, comentario)
+	if err != nil {
+		return err
 	}
 	hash, err := s.resolverHash(ctx, s.DB, repoID, ref)
 	if err != nil {
