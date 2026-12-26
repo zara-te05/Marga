@@ -66,6 +66,7 @@ CREATE SYNONYM f FOR dbo.notas;`)
 func TestTiposDeTabla(t *testing.T) {
 	idaYVuelta(t, `
 CREATE TYPE codigo FROM varchar(10) NOT NULL;
+GO
 CREATE TYPE lineas AS TABLE (id int NOT NULL PRIMARY KEY, cod codigo, cantidad int NOT NULL DEFAULT 1 CHECK (cantidad > 0), doble AS (cantidad * 2));
 CREATE TYPE sueltas AS TABLE (x nvarchar(20) NULL);
 CREATE TYPE viejas AS TABLE (x int);
