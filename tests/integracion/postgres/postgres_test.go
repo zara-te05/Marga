@@ -205,7 +205,7 @@ DROP PROCEDURE limpiar();`)
 	}
 }
 
-// ENUM: agregar valores se genera (en su posición); quitarlos solo se avisa.
+// ENUM: agregar valores se genera (en su posición); quitarlos recrea el tipo.
 func TestEnumValores(t *testing.T) {
 	db, _ := pruebabd.Abrir(t)
 	ctx := context.Background()
@@ -218,11 +218,12 @@ func TestEnumValores(t *testing.T) {
 	if !strings.Contains(gen.Up, `ADD VALUE 'enviado' BEFORE 'pagado'`) || !strings.Contains(gen.Up, `ADD VALUE 'cancelado';`) {
 		t.Fatalf("UP:\n%s", gen.Up)
 	}
-	if !strings.Contains(gen.Down, "-- marga: quita a mano el valor 'enviado'") || strings.Contains(gen.Down, "ALTER") {
-		t.Fatalf("el DOWN debe pedir quitar el valor a mano, sin SQL:\n%s", gen.Down)
+	if g := postgres.Generar(b, a); len(g.Avisos) != 1 || !strings.Contains(g.Avisos[0], "'enviado', 'cancelado'") {
+		t.Fatalf("quitar dos valores debe avisar cuáles: %v", g.Avisos)
 	}
-	if g := postgres.Generar(b, a); len(g.Avisos) != 2 {
-		t.Fatalf("quitar dos valores debe dar dos avisos: %v", g.Avisos)
+	pruebabd.Exec(t, db, gen.Down)
+	if v, _ := postgres.Leer(ctx, db); len(esquema.Comparar(a, v)) != 0 {
+		t.Fatalf("el DOWN no regresó a A:\n%s\n%v", gen.Down, esquema.Comparar(a, v))
 	}
 
 	// Aplicar el UP sobre una base en A deja el tipo igual que B.

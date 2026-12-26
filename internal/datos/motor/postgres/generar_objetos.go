@@ -17,6 +17,7 @@ package postgres
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -76,6 +77,7 @@ func sinSaltoFinal(s string) string { return strings.TrimRight(s, "\n") }
 // quitar y volver a crear para llegar a `b`. Las claves son las de introspeccion
 // (tabla:x, vista:x, funcion:f(int), tipo:x).
 func tocados(a, b esquema.Esquema) (map[string]bool, map[string]bool) {
+	recreados := enumsRecreados(a, b)
 	tocado := map[string]bool{}
 	reemplazo := map[string]bool{} // funciones que van con DROP + CREATE
 	// Tablas: borradas. Columnas: borradas o con otro tipo. Una vista que use la tabla
@@ -99,6 +101,11 @@ func tocados(a, b esquema.Esquema) (map[string]bool, map[string]bool) {
 			continue
 		}
 		cols := columnasCambiadas(ta, *tb)
+		for _, c := range ta.Columnas {
+			if usaEnum(c.Tipo, recreados) && !slices.Contains(cols, c.Nombre) {
+				cols = append(cols, c.Nombre)
+			}
+		}
 		for _, c := range cols {
 			tocado["columna:"+ta.Nombre+"."+c] = true
 		}
@@ -108,7 +115,7 @@ func tocados(a, b esquema.Esquema) (map[string]bool, map[string]bool) {
 	}
 	for _, fa := range a.Funciones {
 		fb := b.BuscarFuncion(fa.Clave())
-		if fb == nil || !reemplazable(fa, *fb) {
+		if fb == nil || !reemplazable(fa, *fb) || mencionaEnum(fa.Argumentos+" "+fa.Retorno, recreados) {
 			tocado[fa.Clave()] = true
 			if fb != nil {
 				reemplazo[fa.Clave()] = true
@@ -129,7 +136,7 @@ func tocados(a, b esquema.Esquema) (map[string]bool, map[string]bool) {
 				continue
 			}
 			vb := b.BuscarVista(va.Nombre)
-			if vb == nil || !esquema.MismaVista(*vb, va) || algunoTocado(va.Depende, tocado) {
+			if vb == nil || !esquema.MismaVista(*vb, va) || algunoTocado(va.Depende, tocado) || mencionaEnum(va.Definicion, recreados) {
 				tocado[va.Clave()] = true
 				cambio = true
 			}
@@ -218,6 +225,7 @@ func ordenVistas(vs []esquema.Vista) []esquema.Vista {
 func planificar(a, b esquema.Esquema) plan {
 	var p plan
 	tocado, reemplazo := tocados(a, b)
+	recreados := enumsRecreados(a, b)
 
 	// 1) Triggers que desaparecen, cambian o cuelgan de algo que se recrea.
 	for _, t := range a.Triggers {
@@ -261,7 +269,7 @@ func planificar(a, b esquema.Esquema) plan {
 			defB[c.Nombre] = c.Definicion
 		}
 		for _, c := range ta.Checks {
-			if def, ok := defB[c.Nombre]; !ok || def != c.Definicion {
+			if def, ok := defB[c.Nombre]; !ok || def != c.Definicion || mencionaEnum(c.Definicion, recreados) {
 				p.quitarChecks = append(p.quitarChecks, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT %s;", ta.Nombre, c.Nombre))
 			}
 		}
@@ -288,16 +296,21 @@ func planificar(a, b esquema.Esquema) plan {
 		}
 	}
 
-	// 5) ENUM: crear, agregar valores; quitar o renombrar valores no se puede en automático.
+	// 5) ENUM: crear, agregar valores, o recrear el tipo si se quitan o reordenan.
 	for _, tb := range b.Tipos {
 		ta := a.BuscarTipo(tb.Nombre)
 		if ta == nil {
 			p.crearTipos = append(p.crearTipos, sinSaltoFinal(DDLEnum(tb)))
 			continue
 		}
-		sents, avs := cambiosEnum(*ta, tb)
-		p.crearTipos = append(p.crearTipos, sents...)
-		p.avisos = append(p.avisos, avs...)
+		if recreados[ta.Nombre] {
+			sents, quitar, aviso := recrearEnum(*ta, tb, a, b)
+			p.crearTipos = append(p.crearTipos, sents...)
+			p.borrarTipos = append(p.borrarTipos, quitar)
+			p.avisos = append(p.avisos, aviso)
+			continue
+		}
+		p.crearTipos = append(p.crearTipos, cambiosEnum(*ta, tb)...)
 	}
 	for _, ta := range a.Tipos {
 		if b.BuscarTipo(ta.Nombre) == nil {
@@ -338,7 +351,7 @@ func planificar(a, b esquema.Esquema) plan {
 			}
 		}
 		for _, c := range tb.Checks {
-			if def, ok := defA[c.Nombre]; ta == nil || !ok || def != c.Definicion {
+			if def, ok := defA[c.Nombre]; ta == nil || !ok || def != c.Definicion || mencionaEnum(c.Definicion, recreados) {
 				p.ponerChecks = append(p.ponerChecks, fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s %s;", tb.Nombre, c.Nombre, c.Definicion))
 			}
 		}
@@ -374,34 +387,13 @@ func dependeDe(deps []string, prefijo string) bool {
 	return false
 }
 
-// cambiosEnum agrega los valores nuevos en su posición. Quitar, renombrar o
-// reordenar valores no se puede hacer de forma segura: solo se avisa y se deja
-// un comentario en el SQL para hacerlo a mano.
-func cambiosEnum(a, b esquema.Enum) ([]string, []string) {
-	var out, avisos []string
+// cambiosEnum agrega los valores nuevos en su posición. (Quitar o reordenar valores
+// obliga a recrear el tipo: ver recrearEnum.)
+func cambiosEnum(a, b esquema.Enum) []string {
+	var out []string
 	enA := map[string]bool{}
 	for _, v := range a.Valores {
 		enA[v] = true
-	}
-	enB := map[string]bool{}
-	for _, v := range b.Valores {
-		enB[v] = true
-	}
-	// Los valores que siguen existiendo deben conservar su orden relativo.
-	var comunesA, comunesB []string
-	for _, v := range a.Valores {
-		if enB[v] {
-			comunesA = append(comunesA, v)
-		}
-	}
-	for _, v := range b.Valores {
-		if enA[v] {
-			comunesB = append(comunesB, v)
-		}
-	}
-	if strings.Join(comunesA, "\x00") != strings.Join(comunesB, "\x00") {
-		avisos = append(avisos, fmt.Sprintf("El orden de los valores del tipo %s cambió: PostgreSQL no permite reordenarlos. Hazlo a mano (crear un tipo nuevo y convertir las columnas).", a.Nombre))
-		out = append(out, fmt.Sprintf("-- marga: reordena a mano los valores del tipo %s", a.Nombre))
 	}
 	for i, v := range b.Valores {
 		if enA[v] {
@@ -416,12 +408,102 @@ func cambiosEnum(a, b esquema.Enum) ([]string, []string) {
 		}
 		out = append(out, fmt.Sprintf("ALTER TYPE %s ADD VALUE %s%s;", b.Nombre, pq.QuoteLiteral(v), pos))
 	}
-	for _, v := range a.Valores {
-		if enB[v] {
+	return out
+}
+
+// enumRecreado: de `a` a `b` se quitan o se reordenan valores. PostgreSQL no tiene
+// DROP VALUE, así que hay que crear el tipo de nuevo y convertir las columnas.
+func enumRecreado(a, b esquema.Enum) bool {
+	i := 0
+	for _, v := range b.Valores {
+		if i < len(a.Valores) && a.Valores[i] == v {
+			i++
+		}
+	}
+	return i < len(a.Valores)
+}
+
+// enumsRecreados: los tipos que existen en los dos esquemas y hay que recrear.
+func enumsRecreados(a, b esquema.Esquema) map[string]bool {
+	out := map[string]bool{}
+	for _, ta := range a.Tipos {
+		if tb := b.BuscarTipo(ta.Nombre); tb != nil && enumRecreado(ta, *tb) {
+			out[ta.Nombre] = true
+		}
+	}
+	return out
+}
+
+// usaEnum: el tipo de una columna es uno de los que se recrean (o un arreglo de él).
+func usaEnum(tipo string, recreados map[string]bool) bool {
+	return recreados[strings.TrimSuffix(tipo, "[]")]
+}
+
+// mencionaEnum: una definición (CHECK, índice, vista, argumentos) nombra un tipo que se recrea.
+func mencionaEnum(def string, recreados map[string]bool) bool {
+	for n := range recreados {
+		if reMenciona(strings.Trim(n, `"`)).MatchString(def) {
+			return true
+		}
+	}
+	return false
+}
+
+const sufijoEnumViejo = "__marga_viejo"
+
+// recrearEnum aparta el tipo viejo, crea el nuevo y convierte las columnas pasando por
+// texto. Si alguna fila todavía usa un valor que se quita, la conversión falla y la
+// migración se deshace completa: no se pierde nada.
+func recrearEnum(ta, tb esquema.Enum, a, b esquema.Esquema) (crear []string, borrar string, aviso string) {
+	pre, corto := "", ta.Nombre
+	if i := strings.LastIndex(corto, "."); i >= 0 {
+		pre, corto = corto[:i+1], corto[i+1:]
+	}
+	viejo := corto + sufijoEnumViejo
+	if strings.HasSuffix(corto, `"`) {
+		viejo = strings.TrimSuffix(corto, `"`) + sufijoEnumViejo + `"`
+	}
+	var quitados []string
+	enB := map[string]bool{}
+	for _, v := range tb.Valores {
+		enB[v] = true
+	}
+	for _, v := range ta.Valores {
+		if !enB[v] {
+			quitados = append(quitados, pq.QuoteLiteral(v))
+			crear = append(crear, fmt.Sprintf("-- marga: quita el valor %s del tipo %s", pq.QuoteLiteral(v), ta.Nombre))
+		}
+	}
+	crear = append(crear, fmt.Sprintf("ALTER TYPE %s RENAME TO %s;", ta.Nombre, viejo), sinSaltoFinal(DDLEnum(tb)))
+	solo := map[string]bool{ta.Nombre: true}
+	for _, n := range nombresOrdenados(a) {
+		t2 := b.Buscar(n)
+		if t2 == nil {
 			continue
 		}
-		avisos = append(avisos, fmt.Sprintf("Se quita el valor '%s' del tipo %s: PostgreSQL no permite quitarlo. Si lo renombraste usa ALTER TYPE %s RENAME VALUE; si no, hazlo a mano (y revisa las filas que lo usan).", v, a.Nombre, a.Nombre))
-		out = append(out, fmt.Sprintf("-- marga: quita a mano el valor %s del tipo %s (PostgreSQL no tiene DROP VALUE)", pq.QuoteLiteral(v), a.Nombre))
+		for _, c := range a.Buscar(n).Columnas {
+			for _, cb := range t2.Columnas {
+				if cb.Nombre != c.Nombre || cb.Tipo != c.Tipo || !usaEnum(c.Tipo, solo) {
+					continue
+				}
+				if c.Defecto != "" {
+					crear = append(crear, fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s DROP DEFAULT;", n, c.Nombre))
+				}
+				texto := "text"
+				if strings.HasSuffix(c.Tipo, "[]") {
+					texto = "text[]"
+				}
+				crear = append(crear, fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s TYPE %s USING %s::%s::%s;", n, c.Nombre, c.Tipo, c.Nombre, texto, c.Tipo))
+				if cb.Defecto != "" {
+					crear = append(crear, fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s SET DEFAULT %s;", n, c.Nombre, cb.Defecto))
+				}
+			}
+		}
 	}
-	return out, avisos
+	if len(quitados) > 0 {
+		aviso = fmt.Sprintf("Se quita %s del tipo %s: antes hay que cambiar las filas que lo usen (si no, la migración falla y se deshace). Si lo renombraste, usa --renombrar.", strings.Join(quitados, ", "), ta.Nombre)
+	} else {
+		aviso = fmt.Sprintf("Cambia el orden de los valores del tipo %s: se recrea y se convierten las columnas que lo usan (reescribe esas tablas).", ta.Nombre)
+	}
+	return crear, "DROP TYPE " + pre + viejo + ";", aviso
 }

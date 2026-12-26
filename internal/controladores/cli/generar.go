@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/zara-te05/Marga/internal/datos/migrador"
+	"github.com/zara-te05/Marga/internal/datos/motor"
 	"github.com/zara-te05/Marga/internal/datos/proyecto"
 	"github.com/zara-te05/Marga/internal/modelos/esquema"
 	"github.com/zara-te05/Marga/internal/modelos/riesgo"
@@ -32,10 +33,23 @@ DROP + CREATE), vistas y vistas materializadas, triggers y tipos ENUM. Ordena el
 según las dependencias: quita triggers y vistas afectados, cambia funciones y
 tablas, y vuelve a crear vistas (las internas primero) y triggers.
 
-No genera: quitar o renombrar valores de un ENUM (deja un aviso), ni renombres
-(los ve como borrar + crear: corrígelo a mano con RENAME).`,
+Renombres: para una base, renombrar se ve igual que borrar y crear, y eso perdería los
+datos en los demás entornos. En una terminal, Marga pregunta cuando algo parece un
+renombre; también se lo puedes decir con --renombrar (se puede repetir):
+
+  --renombrar clientes.tel=telefono         una columna
+  --renombrar clientes=personas             una tabla
+  --renombrar tipo:estado.nuevo=creado      un valor de un ENUM (PostgreSQL)
+
+Quitar valores de un ENUM (PostgreSQL) recrea el tipo y convierte las columnas; falla,
+y se deshace, si alguna fila todavía usa el valor.
+
+Con --concurrente (PostgreSQL), si el único cambio es un índice, lo crea sin bloquear
+las escrituras (CREATE INDEX CONCURRENTLY, fuera de una transacción).`,
 	Example: `  marga commit agregar telefono a clientes
-  marga commit crear tabla facturas --dry-run`,
+  marga commit crear tabla facturas --dry-run
+  marga commit renombrar telefono --renombrar clientes.tel=telefono
+  marga commit indice por correo --concurrente`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(c *cobra.Command, args []string) error {
 		ctx := context.Background()
@@ -89,11 +103,26 @@ No genera: quitar o renombrar valores de un ENUM (deja un aviso), ni renombres
 			linea(c, "No hay cambios en %s desde la última migración. Cambia la base y vuelve a intentarlo.", sNegri.Render(nombre))
 			return nil
 		}
-		gen := m.Motor().Generar(*base, real)
+		renombres, err := elegirRenombres(c, *base, real)
+		if err != nil {
+			return err
+		}
+		gen, err := motor.GenerarConRenombres(m.Motor(), *base, real, renombres)
+		if err != nil {
+			return sugerencia.Con(err, "escribe esa migración a mano con marga new")
+		}
+		if commitFlags.concurrente {
+			if gen, err = hacerConcurrente(m.Motor().Nombre(), gen); err != nil {
+				return err
+			}
+		}
 
 		linea(c, "Cambios detectados en %s:", sNegri.Render(nombre))
 		for _, ch := range cambios {
 			linea(c, "    %s", ch)
+		}
+		for _, r := range renombres {
+			linea(c, "    %s %s", sAcento.Render("renombre:"), r)
 		}
 		if soloComentarios(gen.Up) {
 			for _, a := range gen.Avisos {
@@ -231,5 +260,7 @@ func relativo(p *proyecto.Proyecto, f string) string {
 
 func init() {
 	commitCmd.Flags().StringVarP(&migFlags.env, "env", "e", "", "entorno donde hiciste los cambios (normalmente dev)")
+	commitCmd.Flags().StringArrayVar(&commitFlags.renombrar, "renombrar", nil, "tabla.columna=nuevo, tabla=nueva o tipo:enum.valor=nuevo (se puede repetir)")
+	commitCmd.Flags().BoolVar(&commitFlags.concurrente, "concurrente", false, "crea o borra el índice sin bloquear la tabla (PostgreSQL)")
 	commitCmd.Flags().BoolVar(&commitDryRun, "dry-run", false, "muestra el SQL sin escribir ni registrar nada")
 }
