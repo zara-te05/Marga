@@ -45,7 +45,8 @@ func Leer(ctx context.Context, q Querier) (esquema.Esquema, error) {
 	// 1) Columnas (en el orden en que están definidas)
 	rows, err := q.QueryContext(ctx, `
 		SELECT n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod),
-		       NOT a.attnotnull, coalesce(pg_get_expr(d.adbin, d.adrelid), ''), a.attidentity::text
+		       NOT a.attnotnull, coalesce(pg_get_expr(d.adbin, d.adrelid), ''), a.attidentity::text,
+		       coalesce(col_description(c.oid, a.attnum), '')
 		FROM pg_class c
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
@@ -58,7 +59,7 @@ func Leer(ctx context.Context, q Querier) (esquema.Esquema, error) {
 	for rows.Next() {
 		var esq, tab string
 		var col esquema.Columna
-		if err := rows.Scan(&esq, &tab, &col.Nombre, &col.Tipo, &col.Nulo, &col.Defecto, &col.Identidad); err != nil {
+		if err := rows.Scan(&esq, &tab, &col.Nombre, &col.Tipo, &col.Nulo, &col.Defecto, &col.Identidad, &col.Comentario); err != nil {
 			rows.Close()
 			return e, err
 		}
@@ -79,7 +80,11 @@ func Leer(ctx context.Context, q Querier) (esquema.Esquema, error) {
 		return e, err
 	}
 
-	// 2) Llaves primarias, foráneas y CHECK
+	if err := leerExtrasTablas(ctx, q, tablas); err != nil {
+		return e, err
+	}
+
+	// 2) Llaves primarias, foráneas y CHECK (sin las que una partición hereda de su tabla)
 	rows, err = q.QueryContext(ctx, `
 		SELECT n.nspname, c.relname, con.conname, con.contype, pg_get_constraintdef(con.oid),
 		       ARRAY(SELECT a.attname::text FROM unnest(con.conkey) WITH ORDINALITY k(num, ord)
@@ -93,7 +98,7 @@ func Leer(ctx context.Context, q Querier) (esquema.Esquema, error) {
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		LEFT JOIN pg_class rc ON rc.oid = con.confrelid
 		LEFT JOIN pg_namespace rn ON rn.oid = rc.relnamespace
-		WHERE con.contype IN ('p', 'f', 'c') AND `+filtroEsquemas+`
+		WHERE con.contype IN ('p', 'f', 'c') AND con.conparentid = 0 AND NOT (c.relispartition AND con.coninhcount > 0) AND `+filtroEsquemas+`
 		ORDER BY n.nspname, c.relname, con.conname`)
 	if err != nil {
 		return e, err
@@ -135,7 +140,8 @@ func Leer(ctx context.Context, q Querier) (esquema.Esquema, error) {
 		JOIN pg_class i ON i.oid = ix.indexrelid
 		JOIN pg_class t ON t.oid = ix.indrelid
 		JOIN pg_namespace n ON n.oid = t.relnamespace
-		WHERE NOT ix.indisprimary AND t.relkind IN ('r', 'p') AND `+filtroEsquemas+`
+		WHERE NOT ix.indisprimary AND t.relkind IN ('r', 'p')
+		  AND NOT EXISTS (SELECT 1 FROM pg_inherits h WHERE h.inhrelid = ix.indexrelid) AND `+filtroEsquemas+`
 		ORDER BY n.nspname, t.relname, i.relname`)
 	if err != nil {
 		return e, err
@@ -168,12 +174,16 @@ func Leer(ctx context.Context, q Querier) (esquema.Esquema, error) {
 	if err := leerObjetos(ctx, q, &e); err != nil {
 		return e, err
 	}
+	if err := leerPermisos(ctx, q, &e); err != nil {
+		return e, err
+	}
 	return e, nil
 }
 
 var accionBorrado = map[string]string{"c": "CASCADE", "n": "SET NULL", "r": "RESTRICT", "d": "SET DEFAULT"}
 
 func limpiarIndice(def string) string {
+	def = strings.Replace(def, " ON ONLY ", " ON ", 1) // el de una tabla particionada
 	def = strings.Replace(def, " ON public.", " ON ", 1)
 	def = strings.Replace(def, " USING btree (", " (", 1)
 	return def
@@ -240,13 +250,17 @@ func leerObjetos(ctx context.Context, q Querier, e *esquema.Esquema) error {
 		return err
 	}
 
+	if err := leerDominios(ctx, q, e, func(oid uint32, clave string) { claves[ref("pg_type", oid)] = clave }); err != nil {
+		return err
+	}
+
 	// Funciones y procedimientos (no agregados ni funciones de ventana).
 	rows, err = q.QueryContext(ctx, `
 		SELECT p.oid, p.proname, oidvectortypes(p.proargtypes), pg_get_function_identity_arguments(p.oid),
 		       pg_get_function_arguments(p.oid), coalesce(pg_get_function_result(p.oid), ''),
 		       p.prokind = 'p', p.prosecdef,
 		       EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) c WHERE c LIKE 'search_path=%'),
-		       pg_get_functiondef(p.oid)
+		       pg_get_functiondef(p.oid), coalesce(obj_description(p.oid, 'pg_proc'), '')
 		FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'public' AND p.prokind IN ('f', 'p') AND `+fmt.Sprintf(noDeExtension, "pg_proc", "p.oid")+`
 		ORDER BY p.proname, 3`)
@@ -258,7 +272,7 @@ func leerObjetos(ctx context.Context, q Querier, e *esquema.Esquema) error {
 		var oid uint32
 		var f esquema.Funcion
 		if err := rows.Scan(&oid, &f.Nombre, &f.Tipos, &f.Identidad, &f.Argumentos, &f.Retorno,
-			&f.Procedimiento, &f.SecurityDefiner, &f.SearchPath, &f.Definicion); err != nil {
+			&f.Procedimiento, &f.SecurityDefiner, &f.SearchPath, &f.Definicion, &f.Comentario); err != nil {
 			rows.Close()
 			return err
 		}
@@ -275,7 +289,8 @@ func leerObjetos(ctx context.Context, q Querier, e *esquema.Esquema) error {
 	// Vistas y vistas materializadas
 	rows, err = q.QueryContext(ctx, `
 		SELECT c.oid, c.reltype, c.relname, c.relkind = 'm',
-		       coalesce(array_to_string(c.reloptions, ', '), ''), pg_get_viewdef(c.oid, true)
+		       coalesce(array_to_string(c.reloptions, ', '), ''), pg_get_viewdef(c.oid, true),
+		       coalesce(obj_description(c.oid, 'pg_class'), '')
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE c.relkind IN ('v', 'm') AND n.nspname = 'public' AND `+fmt.Sprintf(noDeExtension, "pg_class", "c.oid")+`
 		ORDER BY c.relname`)
@@ -286,7 +301,7 @@ func leerObjetos(ctx context.Context, q Querier, e *esquema.Esquema) error {
 	for rows.Next() {
 		var oid, tipo uint32
 		var v esquema.Vista
-		if err := rows.Scan(&oid, &tipo, &v.Nombre, &v.Materializada, &v.Opciones, &v.Definicion); err != nil {
+		if err := rows.Scan(&oid, &tipo, &v.Nombre, &v.Materializada, &v.Opciones, &v.Definicion, &v.Comentario); err != nil {
 			rows.Close()
 			return err
 		}
@@ -330,13 +345,15 @@ func leerObjetos(ctx context.Context, q Querier, e *esquema.Esquema) error {
 		return err
 	}
 
-	// Triggers (los internos, como los de las llaves foráneas, no cuentan)
+	// Triggers (los internos, como los de las llaves foráneas, no cuentan; ni los que una
+	// partición recibe de su tabla: tgparentid, desde PostgreSQL 13)
 	rows, err = q.QueryContext(ctx, `
 		SELECT t.tgname, c.relname, t.tgfoid, pg_get_triggerdef(t.oid), t.tgenabled = 'D'
 		FROM pg_trigger t
 		JOIN pg_class c ON c.oid = t.tgrelid
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE NOT t.tgisinternal AND n.nspname = 'public'
+		  AND coalesce(to_jsonb(t)->>'tgparentid', '0') = '0'
 		ORDER BY c.relname, t.tgname`)
 	if err != nil {
 		return err

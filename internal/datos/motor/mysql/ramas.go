@@ -90,6 +90,7 @@ func (s *servidor) crear(ctx context.Context, destino, rama, opciones string) er
 func (s *servidor) tirar(base string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	olvidarPermisos(ctx, s.db, base)
 	_, _ = s.db.ExecContext(ctx, "DROP DATABASE IF EXISTS "+citar(base))
 }
 
@@ -201,7 +202,17 @@ func (s *servidor) copiar(ctx context.Context, origen, destino string) error {
 		return err
 	}
 	resto := esquema.Esquema{Version: e.Version, Motor: e.Motor, Funciones: e.Funciones, Vistas: e.Vistas, Triggers: e.Triggers}
-	return (Motor{}).Ejecutar(ctx, a, Generar(esquema.Esquema{}, resto).Up)
+	if err := (Motor{}).Ejecutar(ctx, a, Generar(esquema.Esquema{}, resto).Up); err != nil {
+		return err
+	}
+	for _, t := range e.Tablas {
+		for _, g := range cambiarPermisos(t.Nombre, nil, t.Permisos) {
+			if _, err := a.ExecContext(ctx, g); err != nil {
+				return fmt.Errorf("permisos de %s: %w", t.Nombre, err)
+			}
+		}
+	}
+	return nil
 }
 
 // comillas cita siempre (los nombres vienen del catálogo, no de una persona).
@@ -221,6 +232,7 @@ func (s *servidor) Borrar(ctx context.Context, base, protegida string, forzar bo
 			return &ramabd.ErrOcupada{Base: base, Conexiones: cs}
 		}
 	}
+	olvidarPermisos(ctx, s.db, base)
 	if _, err := s.db.ExecContext(ctx, "DROP DATABASE "+citar(base)); err != nil {
 		return fmt.Errorf("no se pudo borrar %s: %w", base, err)
 	}

@@ -12,7 +12,12 @@ import (
 func (Motor) Renombrar(e esquema.Esquema, r esquema.Renombre) (string, error) {
 	switch r.Clase {
 	case esquema.RenombreTabla:
-		return fmt.Sprintf("RENAME TABLE %s TO %s;", citar(r.De), citar(r.A)), nil
+		// Los permisos no siguen a la tabla: se quitan aquí y se vuelven a dar con el nombre nuevo.
+		var antes []esquema.Permiso
+		if t := e.Buscar(r.De); t != nil {
+			antes = t.Permisos
+		}
+		return lineas(cambiarPermisos(r.De, antes, nil)) + fmt.Sprintf("RENAME TABLE %s TO %s;", citar(r.De), citar(r.A)), nil
 	case esquema.RenombreValor:
 		return "", fmt.Errorf("en MySQL los valores de un ENUM son parte de la columna: no se renombran con --renombrar")
 	}
@@ -38,6 +43,7 @@ func (Motor) TrasRenombrar(e *esquema.Esquema, r esquema.Renombre) {
 	if r.Clase != esquema.RenombreTabla || t == nil {
 		return
 	}
+	t.Permisos = nil
 	for i := range t.Checks {
 		if n, ok := strings.CutPrefix(t.Checks[i].Nombre, r.De+"_chk_"); ok {
 			t.Checks[i].Nombre = r.A + "_chk_" + n

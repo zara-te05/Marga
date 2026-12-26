@@ -62,7 +62,11 @@ func crearTabla(t esquema.Tabla) string {
 	if len(t.PK) > 0 {
 		partes = append(partes, "    PRIMARY KEY ("+strings.Join(t.PK, ", ")+")")
 	}
-	return fmt.Sprintf("CREATE TABLE %s (\n%s\n);", t.Nombre, strings.Join(partes, ",\n"))
+	s := fmt.Sprintf("CREATE TABLE %s (\n%s\n)", t.Nombre, strings.Join(partes, ",\n"))
+	if t.Particion != "" {
+		s += " " + t.Particion
+	}
+	return s + ";"
 }
 
 func agregarFK(tabla string, f esquema.LlaveForanea) string {
@@ -98,7 +102,12 @@ func quitarIndice(tabla string, i esquema.Indice) string {
 	return fmt.Sprintf("DROP INDEX IF EXISTS %s;", i.Nombre)
 }
 
-func ponerIndice(tabla string, i esquema.Indice) string {
+func ponerIndice(t esquema.Tabla, i esquema.Indice) string {
+	tabla := t.Nombre
+	if k := strings.Index(i.Definicion, "("); i.Restriccion && t.Particion != "" && k >= 0 {
+		// Una tabla particionada no admite USING INDEX.
+		return fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s UNIQUE %s;", tabla, i.Nombre, i.Definicion[k:])
+	}
 	if i.Restriccion {
 		return fmt.Sprintf("%s;\nALTER TABLE %s ADD CONSTRAINT %s UNIQUE USING INDEX %s;", i.Definicion, tabla, i.Nombre, i.Nombre)
 	}
@@ -111,6 +120,7 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 		avisos                                                               []string
 	)
 	var borradas []string
+	var particiones []esquema.Tabla
 	recreados := enumsRecreados(a, b)
 
 	for _, n := range nombresOrdenados(a) {
@@ -119,6 +129,9 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 		if tb == nil {
 			borradas = append(borradas, n)
 			avisos = append(avisos, fmt.Sprintf("Se borra la tabla %s y todos sus datos. Si la renombraste, usa ALTER TABLE … RENAME TO.", n))
+			continue
+		}
+		if cambiaDeSer(*ta, *tb) {
 			continue
 		}
 		// FKs que desaparecen o cambian
@@ -150,10 +163,24 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 	for _, n := range nombresOrdenados(b) {
 		tb := b.Buscar(n)
 		ta := a.Buscar(n)
+		if ta != nil && cambiaDeSer(*ta, *tb) {
+			antes, despues := columnasAlCambiar(a, b, *ta, *tb)
+			cols, avs := cambiosColumnas(antes, despues, recreados)
+			columnas = append(columnas, cols...)
+			avisos = append(avisos, avs...)
+			continue
+		}
 		if ta == nil {
-			crear = append(crear, crearTabla(*tb))
+			if esParticion(*tb) {
+				particiones = append(particiones, *tb)
+				if len(tb.PK) > 0 {
+					pks = append(pks, fmt.Sprintf("ALTER TABLE %s ADD PRIMARY KEY (%s);", n, strings.Join(tb.PK, ", ")))
+				}
+			} else {
+				crear = append(crear, crearTabla(*tb))
+			}
 			for _, i := range tb.Indices {
-				ponerIdx = append(ponerIdx, ponerIndice(n, i))
+				ponerIdx = append(ponerIdx, ponerIndice(*tb, i))
 			}
 			for _, f := range tb.FKs {
 				ponerFK = append(ponerFK, agregarFK(n, f))
@@ -178,7 +205,7 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 		}
 		for _, i := range tb.Indices {
 			if def, ok := idxA[i.Nombre]; !ok || def != i.Definicion || mencionaEnum(i.Definicion, recreados) {
-				ponerIdx = append(ponerIdx, ponerIndice(n, i))
+				ponerIdx = append(ponerIdx, ponerIndice(*tb, i))
 			}
 		}
 		fkA := map[string]bool{}
@@ -192,8 +219,18 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 		}
 	}
 
+	// Las particiones, después de la tabla de la que forman parte.
+	sort.SliceStable(particiones, func(i, j int) bool {
+		return profundidad(b, particiones[i]) < profundidad(b, particiones[j])
+	})
+	for _, t := range particiones {
+		crear = append(crear, crearParticion(t))
+	}
+
 	p := planificar(a, b)
 	avisos = append(avisos, p.avisos...)
+	x := planificarExtras(a, b, p.tocado)
+	avisos = append(avisos, x.avisos...)
 	var inicio []string
 	if p.creaFunciones {
 		// Como hace pg_dump: el cuerpo de una función puede usar tablas o vistas
@@ -204,14 +241,15 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 	var todo []string
 	for _, grupo := range [][]string{
 		inicio,
-		p.quitarTriggers, p.quitarVistas, p.quitarChecks, p.quitarFunciones, // 1, 2: quitar lo que depende
-		quitarFK, quitarIdx, borrar, // 3: cambiar tipos, funciones y tablas
-		p.crearTipos, p.funcionesAntes,
-		crear, columnas, pks, ponerIdx, ponerFK,
+		x.quitarPoliticas, p.quitarTriggers, p.quitarVistas, p.quitarChecks, x.quitarChecksDom, p.quitarFunciones, // 1, 2: quitar lo que depende
+		quitarFK, x.separar, quitarIdx, borrar, // 3: cambiar tipos, funciones y tablas
+		p.crearTipos, x.crearDominios, p.funcionesAntes, x.dominiosF, x.cambiarDominios,
+		crear, columnas, pks, ponerIdx, x.unir, ponerFK,
 		p.funcionesTablas, p.ponerChecks,
 		p.crearVistas, p.funcionesVistas, // 4: recrear vistas (las internas primero)
 		p.crearTriggers, // 5: recrear triggers
-		p.borrarTipos,
+		x.borrarDominios, p.borrarTipos,
+		x.finales, // políticas, permisos y comentarios
 	} {
 		todo = append(todo, grupo...)
 	}

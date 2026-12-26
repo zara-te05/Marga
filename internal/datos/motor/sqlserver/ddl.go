@@ -248,7 +248,16 @@ func DDLTabla(t esquema.Tabla) string {
 			s += i.Definicion + ";\n"
 		}
 	}
-	return s
+	return s + extrasDe(esquema.Esquema{Tablas: []esquema.Tabla{t}})
+}
+
+// extrasDe: permisos y comentarios de un objeto nuevo, para mostrarlos con su DDL.
+func extrasDe(e esquema.Esquema) string {
+	x := planificarExtras(esquema.Esquema{}, e, nil, nil).finales
+	if len(x) > 0 {
+		x = x[1:] // sin el GO
+	}
+	return lineas(x)
 }
 
 // ---------------------------------------------------------------- Módulos
@@ -258,7 +267,9 @@ func DDLTabla(t esquema.Tabla) string {
 // interpreta al ejecutar (script.go), igual que sqlcmd y SSMS.
 func lote(s string) string { return "GO\n" + strings.TrimSpace(s) + "\nGO" }
 
-func DDLFuncion(f esquema.Funcion) string { return strings.TrimSpace(f.Definicion) + "\nGO\n" }
+func DDLFuncion(f esquema.Funcion) string {
+	return strings.TrimSpace(f.Definicion) + "\nGO\n" + extrasDe(esquema.Esquema{Funciones: []esquema.Funcion{f}})
+}
 
 // DDLVista: la definición completa tal como se escribió (CREATE VIEW … AS …) y sus índices.
 func DDLVista(v esquema.Vista) string {
@@ -266,7 +277,7 @@ func DDLVista(v esquema.Vista) string {
 	for _, i := range v.Indices {
 		s += i.Definicion + ";\n"
 	}
-	return s
+	return s + extrasDe(esquema.Esquema{Vistas: []esquema.Vista{v}})
 }
 
 func DDLTrigger(t esquema.Trigger) string {

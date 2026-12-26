@@ -118,7 +118,7 @@ func PosiblesRenombres(antes, despues Esquema) []Renombre {
 			}
 		}
 		parejas(quitadas, puestas, func(a, b Columna) bool {
-			a.Nombre, b.Nombre = "", ""
+			a.Nombre, b.Nombre, a.Comentario, b.Comentario = "", "", "", ""
 			return a == b
 		}, func(a, b Columna) {
 			out = append(out, Renombre{Clase: RenombreColumna, Padre: t.Nombre, De: a.Nombre, A: b.Nombre})
@@ -130,7 +130,7 @@ func PosiblesRenombres(antes, despues Esquema) []Renombre {
 		}
 	}
 	parejas(viejas, nuevas, func(a, b Tabla) bool {
-		return slices.EqualFunc(a.Columnas, b.Columnas, func(x, y Columna) bool { return x.Nombre == y.Nombre && x.Tipo == y.Tipo && x.Nulo == y.Nulo })
+		return a.ParticionDe == "" && b.ParticionDe == "" && slices.EqualFunc(a.Columnas, b.Columnas, func(x, y Columna) bool { return x.Nombre == y.Nombre && x.Tipo == y.Tipo && x.Nulo == y.Nulo })
 	}, func(a, b Tabla) {
 		out = append(out, Renombre{Clase: RenombreTabla, De: a.Nombre, A: b.Nombre})
 	})
@@ -193,6 +193,7 @@ func Renombrar(e Esquema, rs []Renombre) Esquema {
 		for j := range t.FKs {
 			t.FKs[j].Columnas, t.FKs[j].RefColumnas = slices.Clone(t.FKs[j].Columnas), slices.Clone(t.FKs[j].RefColumnas)
 		}
+		t.Politicas, t.Permisos = slices.Clone(t.Politicas), slices.Clone(t.Permisos)
 		tablas[i] = t
 	}
 	e.Tablas = tablas
@@ -218,6 +219,9 @@ func (e *Esquema) renombrarTabla(r Renombre) {
 			if t.FKs[j].Tabla == r.De {
 				t.FKs[j].Tabla = r.A
 			}
+		}
+		if t.ParticionDe == r.De {
+			t.ParticionDe = r.A
 		}
 		if t.Nombre != r.De {
 			continue
@@ -285,6 +289,17 @@ func (e *Esquema) renombrarColumna(r Renombre) {
 		}
 		for j := range t.Checks {
 			t.Checks[j].Definicion = cambiar(t.Checks[j].Definicion)
+		}
+		if k := strings.Index(t.Particion, "("); k >= 0 {
+			t.Particion = t.Particion[:k] + cambiar(t.Particion[k:])
+		}
+		for j := range t.Politicas {
+			t.Politicas[j].Usando, t.Politicas[j].Revisando = cambiar(t.Politicas[j].Usando), cambiar(t.Politicas[j].Revisando)
+		}
+		for j := range t.Permisos {
+			if t.Permisos[j].Columna == r.De {
+				t.Permisos[j].Columna = r.A
+			}
 		}
 	}
 }

@@ -272,7 +272,7 @@ func avisarIncorporados(c *cobra.Command, m *migrador.Migrador, nombre string, e
 	if n == 0 {
 		return
 	}
-	linea(c, "%s Marga ahora también sigue funciones, vistas, triggers, ENUM y CHECK. Lo que ya había en %s se tomó como punto de partida (no cuenta como drift):",
+	linea(c, "%s Marga ahora también sigue más cosas del esquema (funciones, vistas, triggers, permisos, comentarios, particiones…). Lo que ya había en %s se tomó como punto de partida (no cuenta como drift):",
 		sAviso.Render("!"), sNegri.Render(nombre))
 	for i, o := range m.Incorporados {
 		if i == 12 {

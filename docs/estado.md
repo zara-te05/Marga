@@ -37,6 +37,8 @@ Tiene dos piezas:
 - [x] Tipos ENUM, funciones, procedimientos, vistas, vistas materializadas y triggers en
       `commit`, `drift` y `esquema`.
 - [x] Orden por dependencias (pg_depend, incluso a nivel de columna) al crear y borrar.
+- [x] Comentarios, permisos (`GRANT`), seguridad por filas, dominios y particiones, según lo que
+      tiene cada motor (la tabla está en `docs/cli.md`).
 - [x] Renombres sin perder datos (`commit --renombrar`, o la pregunta en la terminal). En MySQL y
       SQL Server no se puede si un CHECK o una columna calculada usa el nombre: Marga lo dice.
 - [x] Quitar o reordenar valores de un ENUM: recrea el tipo y convierte las columnas.
@@ -72,7 +74,8 @@ Tiene dos piezas:
 ### Trabajo en equipo y ramas
 
 - [x] `marga push / pull / log`: el historial compartido en el servidor.
-- [x] Marga sigue la rama de git; una base por rama (`tienda__feature_x`, copiada de la de main).
+- [x] Marga sigue la rama de git; una base por rama (`tienda__feature_x`, copiada de la de main),
+      en PostgreSQL, MySQL y SQL Server.
 - [x] `marga ramas` (tamaño, último uso, borrar), `marga url --escribir .env`.
 - [x] `marga renumerar` cuando dos ramas crean la misma versión; `pull` renombra y `up`
       actualiza el historial sin volver a ejecutar.
@@ -136,7 +139,7 @@ Tiene dos piezas:
    - `verificar` y `adoptar` con base temporal; riesgo con reglas de MySQL.
    - Pruebas: `tests/integracion/mysql`, `…/migrador/mysql_test.go`, `…/cli/mysql_test.go`
      (`MARGA_TEST_MYSQL_URL`). En CI corre contra `mysql:8.0`.
-   - Falta: bases por rama (copiar con dump/restore: MySQL no tiene `TEMPLATE`) y probar MariaDB.
+   - Falta: probar MariaDB.
 4. ~~**SQL Server**: `Motor` en `internal/datos/motor/sqlserver`~~ ✔ (SQL Server 2017+ y Azure SQL)
    - Lee `sys.*`: tablas, columnas (IDENTITY con semilla, calculadas y `PERSISTED`, `DEFAULT`),
      llaves, `UNIQUE`, índices (`INCLUDE`, filtrados, `DESC`, agrupados, columnstore), `CHECK`,
@@ -153,7 +156,7 @@ Tiene dos piezas:
    - Pruebas: `tests/unit/motor/sqlserver_test.go`, `tests/unit/riesgo/sqlserver_test.go`,
      `tests/integracion/sqlserver`, `…/migrador/sqlserver_test.go`, `…/cli/sqlserver_test.go`
      (`MARGA_TEST_SQLSERVER_URL`). En CI corre contra `mssql/server:2022-latest`.
-   - Falta: bases por rama, secuencias, sinónimos, tipos de tabla, tablas temporales y probarlo
+   - Falta: secuencias, sinónimos, tipos de tabla, tablas temporales y probarlo
      con SQL Server 2017/2019 y Azure SQL (las pruebas de integración usan 2022).
 5. [ ] **SQLite**.
 6. [ ] **MongoDB** (al final): no tiene esquema fijo; habría que versionar validadores e
@@ -167,14 +170,13 @@ Tiene dos piezas:
 
 ### Esquema
 
-- [ ] Particiones, políticas RLS, permisos (`GRANT`), comentarios (`COMMENT ON`) y
-      dominios (`CREATE DOMAIN`) en `commit` / `drift` / `adoptar`.
+- [ ] En SQL Server: `SECURITY POLICY` (RLS) y funciones de partición.
+- [ ] Permisos por esquema o por base, y `ALTER DEFAULT PRIVILEGES`.
 - [ ] Migraciones de datos largas por lotes.
 
 ### Ramas y entornos
 
 - [ ] `marga checkout` solo existe en proyectos sin git (con git, Marga sigue la rama de git).
-- [ ] Bases por rama solo en PostgreSQL y en entornos personales (falta MySQL y SQL Server).
 
 ### Editor
 

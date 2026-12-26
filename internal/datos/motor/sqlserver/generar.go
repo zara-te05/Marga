@@ -411,7 +411,9 @@ func (g *generador) sentencias(a, b esquema.Esquema) ([]string, []string) {
 		quitarModulos = append(quitarModulos, quitar[i].quitar)
 	}
 	rehechas := map[string]bool{}
+	rehechos := map[string]bool{}
 	for _, m := range quitar {
+		rehechos[m.clave] = true
 		if m.vista != nil {
 			rehechas[m.vista.Nombre] = true
 		}
@@ -451,12 +453,15 @@ func (g *generador) sentencias(a, b esquema.Esquema) ([]string, []string) {
 		ponerChecks = append([]string{"GO"}, ponerChecks...)
 	}
 
+	x := planificarExtras(a, b, rehechos, recrear)
+	avisos = append(avisos, x.avisos...)
+
 	var todo []string
 	for _, grupo := range [][]string{
 		quitarTriggers, quitarModulos, quitarFKs, quitarChecks, quitarIdx, quitarPKs, quitarDefaults,
 		quitarCalculadas, quitarColumnas, borrar,
-		esquemas, crear, alterar, columnas, ponerDefaults, ponerPKs, ponerIdx, ponerChecks, ponerFKs,
-		crearModulos, crearTriggers,
+		esquemas, x.crearTipos, crear, alterar, columnas, ponerDefaults, ponerPKs, ponerIdx, ponerChecks, ponerFKs,
+		crearModulos, crearTriggers, x.borrarTipos, x.finales,
 	} {
 		todo = append(todo, grupo...)
 	}

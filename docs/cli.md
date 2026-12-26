@@ -323,8 +323,30 @@ El DOWN hace exactamente lo inverso. Detalles:
 - **ENUM:** agregar valores usa `ADD VALUE … BEFORE …`, en su lugar. Quitar o reordenar valores recrea el
   tipo y convierte las columnas que lo usan (reescribe esas tablas). Si alguna fila todavía tiene un valor
   que se quita, la migración falla y se deshace completa: actualiza esas filas antes.
-- **Fuera de alcance por ahora:** secuencias sueltas, extensiones, permisos (`GRANT`) y esquemas
-  distintos de `public` (las tablas de otros esquemas sí se siguen, como antes).
+- **Fuera de alcance por ahora:** secuencias sueltas, extensiones y esquemas distintos de `public`
+  (las tablas de otros esquemas sí se siguen, como antes).
+
+**Comentarios, permisos, seguridad por filas, dominios y particiones.** `commit`, `drift`, `adoptar` y
+`esquema` también los siguen:
+
+| | PostgreSQL | MySQL | SQL Server |
+|---|---|---|---|
+| Comentarios | tablas, columnas, vistas, funciones, dominios | tablas y columnas | tablas, columnas y vistas (`MS_Description`) |
+| Permisos | tablas, columnas, vistas, funciones y secuencias de sus columnas | tablas, columnas y vistas | los dados a **roles** (`GRANT` y `DENY`) sobre tablas, vistas, funciones y procedimientos |
+| Seguridad por filas (RLS) | políticas, `ENABLE` y `FORCE` | no existe | no se sigue (`SECURITY POLICY`) |
+| Dominios | `CREATE DOMAIN` | no existen | tipos alias (`CREATE TYPE … FROM`) |
+| Particiones | `PARTITION BY`, `PARTITION OF`, unir y separar | `PARTITION BY` | no se siguen |
+
+- **Roles y usuarios:** en PostgreSQL y MySQL Marga no los crea; deben existir en cada entorno, y la
+  migración falla con un mensaje claro si falta uno. En SQL Server los roles son de cada base, así que se
+  crean si faltan (vacíos). Los permisos del dueño, los de toda la base y los de un esquema no se siguen.
+- Una vista o función que se tiene que rehacer **recupera sus permisos y su comentario**.
+- **Particiones en PostgreSQL:** separar una partición (`DETACH`) conserva sus datos. No se puede particionar
+  una tabla que ya existe ni cambiar su llave de partición: Marga lo avisa y se hace a mano. Si otro programa
+  crea particiones (pg_partman), `drift` las mostrará.
+- **Particiones en MySQL:** cualquier cambio reescribe la tabla completa.
+- `revisar` avisa si una migración desactiva RLS, borra una política o da permisos a `PUBLIC`.
+- Cambiar el tipo base de un dominio se hace a mano.
 
 ## Análisis de riesgo
 
@@ -510,9 +532,16 @@ Puedes romper `feature/facturas` sin tocar `main`.
 - La rama principal (`main`, o `master`) usa la base de la cadena de conexión. Cada otra rama usa
   `<base>__<rama>` (máximo 63 caracteres; si no cabe se recorta y lleva un hash corto).
 - **La primera vez que usas una rama** (`marga up`, `status`…) Marga crea su base como copia, con datos,
-  de la base de la rama de la que saliste (`CREATE DATABASE … TEMPLATE`): tarda segundos.
+  de la base de la rama de la que saliste. Funciona en los tres motores:
+  - **PostgreSQL**: `CREATE DATABASE … TEMPLATE`, tarda segundos.
+  - **MySQL**: copia tabla por tabla dentro del servidor (una base grande tarda), con rutinas, vistas,
+    triggers y permisos de tablas. Los eventos programados no se copian, para que no corran dos veces.
+  - **SQL Server**: `BACKUP … COPY_ONLY` y `RESTORE` con otro nombre. El usuario necesita permiso para
+    respaldar la base y el rol `dbcreator`. El respaldo se borra al terminar si se puede (SQL Server 2019+
+    y `sysadmin`); si no, la siguiente copia lo sobrescribe. Azure SQL Database no lo permite: usa `--vacia`.
+
   `--vacia` la crea vacía y aplica todas las migraciones desde cero.
-- **Base ocupada**: PostgreSQL no deja copiar una base si alguien está conectado (pgAdmin, tu app).
+- **Base ocupada** (solo PostgreSQL): no deja copiar una base si alguien está conectado (pgAdmin, tu app).
   Marga dice quién está conectado; cierra esas conexiones o usa `marga up --vacia`.
 - **Rama nacida de un main más viejo**: si la base de origen tiene migraciones que la rama no conoce,
   la copia tendría un historial roto. Marga lo detecta y crea la base vacía.
@@ -538,7 +567,8 @@ marga url --escribir .env                      # actualiza DATABASE_URL=… en .
 
 Solo la URL va a la salida estándar; los avisos van a la de errores.
 
-**Seguridad al borrar**: Marga marca cada base que crea con `COMMENT ON DATABASE … 'marga:rama=…'`
+**Seguridad al borrar**: Marga marca cada base que crea (`COMMENT ON DATABASE` en PostgreSQL, la tabla
+`marga_rama` en MySQL, la propiedad extendida `marga_rama` en SQL Server)
 y solo borra bases con esa marca. Nunca puede borrar tu base principal por error.
 
 ## Ramas y fusión
@@ -673,6 +703,6 @@ queda agrupada.
 
 - Aplicar migraciones: PostgreSQL, MySQL y SQL Server.
 - `marga checkout` solo existe para proyectos sin git; con git, Marga sigue la rama de git.
-- Las bases por rama solo existen en PostgreSQL y en entornos personales.
+- Las bases por rama solo existen en entornos personales.
 - Cada motor vive en `internal/datos/motor/<motor>/` detrás de la interfaz `Motor`;
   agregar SQLite es implementar esa interfaz (como `motor/sqlserver`).

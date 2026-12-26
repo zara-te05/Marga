@@ -179,19 +179,22 @@ var (
 	reAddFK       = regexp.MustCompile(`ADD (?:CONSTRAINT ["\[]?[A-Z0-9_]+["\]]? )?FOREIGN KEY`)
 	reRename      = regexp.MustCompile(`RENAME (?:COLUMN |CONSTRAINT )?(?:["\[]?[A-Z0-9_]+["\]]? )?TO `)
 
-	reCreateFuncion = regexp.MustCompile(`^CREATE (?:OR (?:REPLACE|ALTER) )?(?:FUNCTION|PROCEDURE|PROC) ` + ident + `(?: ?\(| |$)`)
-	reAlterFuncion  = regexp.MustCompile(`^ALTER (?:FUNCTION|PROCEDURE|ROUTINE) ` + ident)
-	reDropFuncion   = regexp.MustCompile(`^DROP (FUNCTION|PROCEDURE|PROC|ROUTINE) (?:IF EXISTS )?(.+?)( CASCADE| RESTRICT)?$`)
-	reCreateVista   = regexp.MustCompile(`^CREATE (?:OR (?:REPLACE|ALTER) )?(?:TEMP |TEMPORARY )?(?:RECURSIVE )?(MATERIALIZED )?VIEW (?:IF NOT EXISTS )?` + ident)
-	reAlterVista    = regexp.MustCompile(`^(?:ALTER (?:MATERIALIZED )?VIEW (?:IF EXISTS )?|REFRESH MATERIALIZED VIEW (?:CONCURRENTLY )?)` + ident)
-	reDropVista     = regexp.MustCompile(`^DROP (MATERIALIZED )?VIEW (?:IF EXISTS )?([A-Z0-9_.",\[\] ]+?)( CASCADE| RESTRICT)?$`)
-	reCreateTrigger = regexp.MustCompile(`^CREATE (?:OR (?:REPLACE|ALTER) )?(?:CONSTRAINT )?TRIGGER (?:["\[]?[A-Z0-9_]+["\]]?\.)?["\[]?([A-Z0-9_]+)["\]]?(?: .*?)? ON (?:ONLY )?` + ident)
-	reDropTrigger   = regexp.MustCompile(`^DROP TRIGGER (?:IF EXISTS )?["\[]?([A-Z0-9_]+)["\]]? ON (?:ONLY )?` + ident + `( CASCADE)?`)
-	reCreateTipo    = regexp.MustCompile(`^CREATE TYPE ` + ident)
-	reAlterTipo     = regexp.MustCompile(`^ALTER TYPE ` + ident)
-	reDropTipo      = regexp.MustCompile(`^DROP TYPE (?:IF EXISTS )?([A-Z0-9_.", ]+?)( CASCADE| RESTRICT)?$`)
-	reRenameValor   = regexp.MustCompile(`^ALTER TYPE ` + ident + ` RENAME VALUE `)
-	reEjecuta       = regexp.MustCompile(`EXECUTE (?:FUNCTION|PROCEDURE) "?([A-Z0-9_]+(?:\.[A-Z0-9_]+)?)"? ?\(`)
+	reCreateFuncion  = regexp.MustCompile(`^CREATE (?:OR (?:REPLACE|ALTER) )?(?:FUNCTION|PROCEDURE|PROC) ` + ident + `(?: ?\(| |$)`)
+	reAlterFuncion   = regexp.MustCompile(`^ALTER (?:FUNCTION|PROCEDURE|ROUTINE) ` + ident)
+	reDropFuncion    = regexp.MustCompile(`^DROP (FUNCTION|PROCEDURE|PROC|ROUTINE) (?:IF EXISTS )?(.+?)( CASCADE| RESTRICT)?$`)
+	reCreateVista    = regexp.MustCompile(`^CREATE (?:OR (?:REPLACE|ALTER) )?(?:TEMP |TEMPORARY )?(?:RECURSIVE )?(MATERIALIZED )?VIEW (?:IF NOT EXISTS )?` + ident)
+	reAlterVista     = regexp.MustCompile(`^(?:ALTER (?:MATERIALIZED )?VIEW (?:IF EXISTS )?|REFRESH MATERIALIZED VIEW (?:CONCURRENTLY )?)` + ident)
+	reDropVista      = regexp.MustCompile(`^DROP (MATERIALIZED )?VIEW (?:IF EXISTS )?([A-Z0-9_.",\[\] ]+?)( CASCADE| RESTRICT)?$`)
+	reCreateTrigger  = regexp.MustCompile(`^CREATE (?:OR (?:REPLACE|ALTER) )?(?:CONSTRAINT )?TRIGGER (?:["\[]?[A-Z0-9_]+["\]]?\.)?["\[]?([A-Z0-9_]+)["\]]?(?: .*?)? ON (?:ONLY )?` + ident)
+	reDropTrigger    = regexp.MustCompile(`^DROP TRIGGER (?:IF EXISTS )?["\[]?([A-Z0-9_]+)["\]]? ON (?:ONLY )?` + ident + `( CASCADE)?`)
+	reCreateTipo     = regexp.MustCompile(`^CREATE TYPE ` + ident)
+	reAlterTipo      = regexp.MustCompile(`^ALTER TYPE ` + ident)
+	reDropTipo       = regexp.MustCompile(`^DROP TYPE (?:IF EXISTS )?([A-Z0-9_.", ]+?)( CASCADE| RESTRICT)?$`)
+	reRenameValor    = regexp.MustCompile(`^ALTER TYPE ` + ident + ` RENAME VALUE `)
+	reCreatePolitica = regexp.MustCompile(`^CREATE POLICY ` + ident)
+	reDropPolitica   = regexp.MustCompile(`^DROP POLICY (?:IF EXISTS )?` + ident)
+	reGrantPublico   = regexp.MustCompile(`^GRANT .* TO (?:.*, ?)?"?\[?PUBLIC\b`)
+	reEjecuta        = regexp.MustCompile(`EXECUTE (?:FUNCTION|PROCEDURE) "?([A-Z0-9_]+(?:\.[A-Z0-9_]+)?)"? ?\(`)
 )
 
 // nombresDrop separa "a(int), public.b(text, date)" en ["a", "b"].
@@ -358,8 +361,12 @@ func AnalizarMotor(motor, up, down string) []Hallazgo {
 	sinTx := strings.Contains(strings.ToLower(up), "marga:sin-transaccion")
 
 	// Funciones y vistas que la misma migración vuelve a crear: quitarlas es parte de recrearlas.
+	politicas := map[string]bool{} // las que esta migración crea
 	recreadas := map[string]bool{}
 	for _, s := range sentencias {
+		if m := reCreatePolitica.FindStringSubmatch(s.fuera); m != nil {
+			politicas[limpiar(m[1])] = true
+		}
 		if m := reCreateFuncion.FindStringSubmatch(s.fuera); m != nil {
 			recreadas["funcion:"+limpiar(m[1])] = true
 		}
@@ -415,7 +422,7 @@ func AnalizarMotor(motor, up, down string) []Hallazgo {
 					continue
 				}
 				if recreadas["vista:"+n] {
-					add(s, "bajo", "recrea-vista", "La vista "+n+" se quita y se vuelve a crear: pierde sus permisos (GRANT) y, si es materializada, se vuelve a llenar.", "")
+					add(s, "bajo", "recrea-vista", "La vista "+n+" se quita y se vuelve a crear: pierde sus permisos (GRANT), si la migración no los vuelve a dar, y, si es materializada, se vuelve a llenar.", "")
 				} else {
 					add(s, "medio", "borra-vista", "Borra la vista "+n+": las consultas y reportes que la usen fallarán.", "")
 				}
@@ -426,6 +433,15 @@ func AnalizarMotor(motor, up, down string) []Hallazgo {
 		}
 		if m := reDropTipo.FindStringSubmatch(f); m != nil && m[2] == " CASCADE" {
 			add(s, "alto", "borra-tipo-cascade", "DROP TYPE … CASCADE borra también las columnas que usan el tipo, con sus datos.", "")
+		}
+		if strings.Contains(f, " DISABLE ROW LEVEL SECURITY") {
+			add(s, "alto", "desactiva-rls", "Desactiva la seguridad por filas: cualquiera con permiso sobre la tabla verá todas sus filas.", "Confirma que nadie depende de esas políticas para no ver datos de otros.")
+		}
+		if m := reDropPolitica.FindStringSubmatch(f); m != nil && !politicas[limpiar(m[1])] {
+			add(s, "medio", "borra-politica", "Borra la política "+limpiar(m[1])+": cambia qué filas puede ver o modificar cada quien.", "Sin ninguna política que lo permita, solo el dueño ve las filas.")
+		}
+		if reGrantPublico.MatchString(f) {
+			add(s, "medio", "permiso-a-todos", "Da permisos a PUBLIC: cualquier usuario de la base los tendrá.", "Mejor dalos a un rol concreto.")
 		}
 		if strings.Contains(f, "DELETE FROM PG_ENUM") {
 			add(s, "alto", "quita-valor-enum", "Borrar de pg_enum deja inservibles las filas que usaban ese valor.", "")

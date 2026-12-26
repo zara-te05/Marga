@@ -167,7 +167,7 @@ func sugerirAdoptar(c *cobra.Command, locales []proyecto.Migracion, real esquema
 }
 
 func vacio(e esquema.Esquema) bool {
-	return len(e.Tablas)+len(e.Tipos)+len(e.Funciones)+len(e.Vistas)+len(e.Triggers) == 0
+	return len(e.Tablas)+len(e.Tipos)+len(e.Dominios)+len(e.Funciones)+len(e.Vistas)+len(e.Triggers) == 0
 }
 
 // resumenEsquema: "4 tablas · 1 tipo · 2 funciones · 3 vistas · 1 trigger".
@@ -176,7 +176,7 @@ func resumenEsquema(e esquema.Esquema) string {
 	for _, x := range []struct {
 		n        int
 		uno, mas string
-	}{{len(e.Tablas), "tabla", "tablas"}, {len(e.Tipos), "tipo", "tipos"}, {len(e.Funciones), "función", "funciones"},
+	}{{len(e.Tablas), "tabla", "tablas"}, {len(e.Tipos), "tipo", "tipos"}, {len(e.Dominios), "dominio", "dominios"}, {len(e.Funciones), "función", "funciones"},
 		{len(e.Vistas), "vista", "vistas"}, {len(e.Triggers), "trigger", "triggers"}} {
 		if x.n > 0 {
 			partes = append(partes, plural(x.n, x.uno, x.mas))

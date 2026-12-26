@@ -16,7 +16,8 @@ type Columna struct {
 	Nulo    bool   `json:"nulo"`
 	Defecto string `json:"defecto,omitempty"`
 	// Identidad: "a" = GENERATED ALWAYS AS IDENTITY, "d" = BY DEFAULT, "" = no es identidad.
-	Identidad string `json:"identidad,omitempty"`
+	Identidad  string `json:"identidad,omitempty"`
+	Comentario string `json:"comentario,omitempty"`
 }
 
 type Indice struct {
@@ -54,6 +55,20 @@ type Tabla struct {
 	FKs      []LlaveForanea `json:"fks"`
 	Indices  []Indice       `json:"indices"`
 	Checks   []Check        `json:"checks,omitempty"`
+
+	Comentario string `json:"comentario,omitempty"`
+	// Particion: "PARTITION BY RANGE (fecha)" (PostgreSQL) o la cláusula completa con sus
+	// particiones (MySQL).
+	Particion string `json:"particion,omitempty"`
+	// ParticionDe y Limites: esta tabla es una partición de otra (PostgreSQL). Sus columnas,
+	// llaves e índices heredados no se guardan: son los de la tabla de la que forma parte.
+	ParticionDe string `json:"particion_de,omitempty"`
+	Limites     string `json:"limites,omitempty"` // "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')" o "DEFAULT"
+	// Seguridad por filas (RLS, PostgreSQL).
+	RLS        bool       `json:"rls,omitempty"`
+	RLSForzada bool       `json:"rls_forzada,omitempty"` // también se aplica al dueño de la tabla
+	Politicas  []Politica `json:"politicas,omitempty"`
+	Permisos   []Permiso  `json:"permisos,omitempty"`
 }
 
 // Check es una restricción CHECK de una tabla.
@@ -81,13 +96,15 @@ func etiqueta(nombre string) string {
 
 // VersionActual es la versión del formato JSON del esquema.
 // 1 (o 0, sin el campo): solo tablas. 2: también CHECK, funciones, vistas, triggers y ENUM.
-const VersionActual = 2
+// 3: comentarios, permisos, seguridad por filas, particiones y dominios.
+const VersionActual = 3
 
 type Esquema struct {
 	Version   int       `json:"version"`
 	Motor     string    `json:"motor"`
 	Tablas    []Tabla   `json:"tablas"`
 	Tipos     []Enum    `json:"tipos"`
+	Dominios  []Dominio `json:"dominios,omitempty"`
 	Funciones []Funcion `json:"funciones"`
 	Vistas    []Vista   `json:"vistas"`
 	Triggers  []Trigger `json:"triggers"`
@@ -124,13 +141,22 @@ func Comparar(antes, despues Esquema) []string {
 		a, d := antes.Buscar(n), despues.Buscar(n)
 		switch {
 		case a == nil:
-			out = append(out, fmt.Sprintf("+ tabla %s (%d columnas)", n, len(d.Columnas)))
+			if d.ParticionDe != "" {
+				out = append(out, fmt.Sprintf("+ partición %s de %s (%s)", n, d.ParticionDe, d.Limites))
+			} else {
+				out = append(out, fmt.Sprintf("+ tabla %s (%d columnas)", n, len(d.Columnas)))
+			}
+			out = append(out, compararExtras(Tabla{Nombre: n}, *d, true)...)
 			continue
 		case d == nil:
 			out = append(out, "- tabla "+n)
 			continue
 		}
-		out = append(out, compararTabla(*a, *d)...)
+		// Una tabla que se vuelve partición (o deja de serlo) conserva sus columnas e índices.
+		if a.ParticionDe == "" && d.ParticionDe == "" || a.ParticionDe != "" && d.ParticionDe != "" {
+			out = append(out, compararTabla(*a, *d)...)
+		}
+		out = append(out, compararExtras(*a, *d, false)...)
 	}
 	out = append(out, compararObjetos(antes, despues)...)
 	return out

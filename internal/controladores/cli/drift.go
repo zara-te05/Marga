@@ -89,7 +89,7 @@ Con un nombre muestra su DDL: una tabla, una vista, un tipo, un trigger o una fu
 			linea(c, "%s", terminal.Resaltar(strings.Join(ddls, "\n\n")))
 			return nil
 		}
-		total := len(real.Tablas) + len(real.Tipos) + len(real.Funciones) + len(real.Vistas) + len(real.Triggers)
+		total := len(real.Tablas) + len(real.Tipos) + len(real.Dominios) + len(real.Funciones) + len(real.Vistas) + len(real.Triggers)
 		if total == 0 {
 			linea(c, "La base %s no tiene tablas todavía", sNegri.Render(nombre))
 			return nil
@@ -98,7 +98,7 @@ Con un nombre muestra su DDL: una tabla, una vista, un tipo, un trigger o una fu
 		for _, x := range []struct {
 			n        int
 			uno, mas string
-		}{{len(real.Tipos), "tipo", "tipos"}, {len(real.Funciones), "función", "funciones"},
+		}{{len(real.Tipos), "tipo", "tipos"}, {len(real.Dominios), "dominio", "dominios"}, {len(real.Funciones), "función", "funciones"},
 			{len(real.Vistas), "vista", "vistas"}, {len(real.Triggers), "trigger", "triggers"}} {
 			if x.n > 0 {
 				partes = append(partes, plural(x.n, x.uno, x.mas))
@@ -107,6 +107,9 @@ Con un nombre muestra su DDL: una tabla, una vista, un tipo, un trigger o una fu
 		linea(c, "Entorno %s · %s", sNegri.Render(nombre), strings.Join(partes, " · "))
 		for _, t := range real.Tablas {
 			detalle := plural(len(t.Columnas), "columna", "columnas")
+			if t.ParticionDe != "" {
+				detalle = "partición de " + t.ParticionDe
+			}
 			if len(t.FKs) > 0 {
 				refs := make([]string, 0, len(t.FKs))
 				for _, f := range t.FKs {
