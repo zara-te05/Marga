@@ -42,7 +42,11 @@ func proyectoActual() (*proyecto.Proyecto, error) { return proyecto.Buscar(".") 
 // que ejecutan el mismo árbol de comandos de Cobra muchas veces.
 func ResetFlags(c *cobra.Command) {
 	reset := func(f *pflag.Flag) {
-		_ = f.Value.Set(f.DefValue)
+		if l, ok := f.Value.(pflag.SliceValue); ok {
+			_ = l.Replace(nil) // Set("[]") agregaría el texto "[]" a la lista
+		} else {
+			_ = f.Value.Set(f.DefValue)
+		}
 		f.Changed = false
 	}
 	c.Flags().VisitAll(reset)
@@ -186,6 +190,9 @@ func nombreReporte(nombre string, e proyecto.Entorno, cred remoto.Credencial) st
 // Es opcional: si el proyecto no está vinculado o no hay sesión, no hace nada.
 func reportar(c *cobra.Command, p *proyecto.Proyecto, nombre string, e proyecto.Entorno, m *migrador.Migrador,
 	real *esquema.Esquema, drift []string) {
+	if nombre == nombreSandbox { // la base virtual no se reporta al servidor
+		return
+	}
 	if p == nil || p.Config.Servidor == "" || p.Config.RepoID == 0 {
 		return
 	}

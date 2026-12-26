@@ -53,7 +53,7 @@ func ramaDeTrabajo(p *proyecto.Proyecto) string {
 // sigueRamas: solo los entornos personales de PostgreSQL tienen una base por rama.
 // staging y prod (compartidos) nunca se ramifican.
 func sigueRamas(nombre string, e proyecto.Entorno) bool {
-	return !e.Compartido && !esProduccion(nombre) && (e.Motor == "" || e.Motor == "postgresql")
+	return nombre != nombreSandbox && !e.Compartido && !esProduccion(nombre) && (e.Motor == "" || e.Motor == "postgresql")
 }
 
 // ramaPrincipal: la rama dueña de la base de la cadena de conexión. Se decide una vez

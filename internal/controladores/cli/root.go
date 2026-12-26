@@ -41,7 +41,7 @@ func init() {
 		&cobra.Group{ID: "servidor", Title: "Servidor:"},
 		&cobra.Group{ID: "herramientas", Title: "Herramientas:"},
 	)
-	for _, c := range []*cobra.Command{initCmd, envCmd, adoptarCmd, newCmd, commitCmd, statusCmd, upCmd, downCmd, revisarCmd, driftCmd, esquemaCmd, ramasCmd, urlCmd, seedCmd, sqlCmd, renumerarCmd, verificarCmd, detectarCmd} {
+	for _, c := range []*cobra.Command{initCmd, envCmd, adoptarCmd, newCmd, commitCmd, statusCmd, upCmd, downCmd, revisarCmd, driftCmd, esquemaCmd, ramasCmd, urlCmd, seedCmd, sqlCmd, renumerarCmd, verificarCmd, detectarCmd, sandboxCmd} {
 		c.GroupID = "migraciones"
 		RootCmd.AddCommand(c)
 	}
