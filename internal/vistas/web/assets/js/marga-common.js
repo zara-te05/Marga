@@ -63,6 +63,14 @@ function setupThemeButtons() {
 }
 
 /**
+ * Los avisos y la paleta muestran texto que escriben otras personas (nombres de proyectos…):
+ * nunca se inserta como HTML. Es la misma función que MargaAPI.escapeHTML, que carga después.
+ */
+function escapar(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/**
  * Toast Notification System
  */
 function showToast(message, type = 'info') {
@@ -89,7 +97,7 @@ function showToast(message, type = 'info') {
 
   toast.innerHTML = `
     <span class="material-symbols-outlined text-[17px] ${iconColor}">${icon}</span>
-    <span>${message}</span>
+    <span>${escapar(message)}</span>
   `;
 
   toastContainer.appendChild(toast);
@@ -169,19 +177,19 @@ function renderPaletteResults(filter) {
   const filtered = navigationRoutes.filter(r => r.name.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q));
 
   if (filtered.length === 0) {
-    list.innerHTML = `<div class="p-4 text-center text-xs text-neutral-500">No se encontraron resultados para "${filter}".</div>`;
+    list.innerHTML = `<div class="p-4 text-center text-xs text-neutral-500">No se encontraron resultados para "${escapar(filter)}".</div>`;
     return;
   }
 
   list.innerHTML = filtered.map((item, idx) => `
-    <a href="${item.path}" class="flex items-center justify-between px-3 py-2.5 rounded-lg hover:bg-marga-card transition-colors group cursor-pointer text-left">
+    <a href="${escapar(item.path)}" class="flex items-center justify-between px-3 py-2.5 rounded-lg hover:bg-marga-card transition-colors group cursor-pointer text-left">
       <div class="flex items-center gap-3">
         <div class="w-7 h-7 rounded-md bg-marga-card border border-marga-border flex items-center justify-center text-brand-purple group-hover:border-brand-violet transition-colors">
-          <span class="material-symbols-outlined text-[16px]">${item.icon}</span>
+          <span class="material-symbols-outlined text-[16px]">${escapar(item.icon)}</span>
         </div>
         <div>
-          <div class="text-xs font-semibold text-neutral-200 group-hover:text-white">${item.name}</div>
-          <div class="text-[11px] text-neutral-400 font-sans">${item.desc}</div>
+          <div class="text-xs font-semibold text-neutral-200 group-hover:text-white">${escapar(item.name)}</div>
+          <div class="text-[11px] text-neutral-400 font-sans">${escapar(item.desc)}</div>
         </div>
       </div>
       <span class="material-symbols-outlined text-[14px] text-neutral-500 group-hover:text-brand-purple transition-colors">arrow_forward</span>
@@ -218,8 +226,9 @@ function toggleCommandPalette() {
 
 function setupSearchTriggers() {
   // Bind any search input or trigger to open the command palette
-  // Los buscadores marcados con data-live-search consultan la API y no abren la paleta.
-  const searchInputs = document.querySelectorAll('input[placeholder*="Buscar"]:not([data-live-search])');
+  // Los buscadores marcados con data-live-search consultan la API y no abren la paleta
+  // (el de la propia paleta tampoco: se vaciaría al recibir el foco).
+  const searchInputs = document.querySelectorAll('input[placeholder*="Buscar"]:not([data-live-search]):not(#palette-search-input)');
   searchInputs.forEach(input => {
     input.addEventListener('focus', () => {
       openCommandPalette();
