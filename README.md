@@ -53,6 +53,7 @@ tests/
   unit/                 sin base de datos
   integracion/          con PostgreSQL, MySQL y SQL Server (y git)
   e2e/                  la CLI completa contra un servidor real
+  web/                  la web en un navegador (Playwright)
   apoyo/                ayudas compartidas por las pruebas
 deploy/                 producción con Docker
 docs/                   cli.md, servidor.md, despliegue.md, estado.md
@@ -106,7 +107,17 @@ go test -count=1 ./...                          # todo
 Sin `MARGA_TEST_DB_URL` (o `MARGA_TEST_MYSQL_URL`, `MARGA_TEST_SQLSERVER_URL`), las que necesitan esa base se saltan; cada una crea su propia base temporal
 y la borra al terminar (el usuario necesita permiso `CREATEDB`). En Linux/macOS: `make probar`,
 `make probar-integracion`, `make probar-e2e` o `make probar-todo`. El CI (`.github/workflows/ci.yml`)
-corre las tres en cada push y pull request.
+las corre en cada push y pull request.
+
+Las de la web abren Marga en un navegador; necesitan Node y PostgreSQL (`MARGA_TEST_DB_URL`). Ver
+[tests/web](tests/web/README.md):
+
+```powershell
+cd tests/web
+npm ci
+npx playwright install chromium   # solo la primera vez
+npx playwright test
+```
 
 ## Versiones
 

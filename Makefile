@@ -1,5 +1,5 @@
 # Atajos para Linux/macOS (en Windows usa los comandos de go directamente).
-.PHONY: compilar probar probar-integracion probar-e2e probar-todo css servidor bd
+.PHONY: compilar probar probar-integracion probar-e2e probar-web probar-todo css servidor bd
 
 BD_PRUEBAS ?= postgres://marga:marga@localhost:5432/marga?sslmode=disable
 MYSQL_PRUEBAS ?= mysql://root:marga@127.0.0.1:3306/mysql
@@ -17,7 +17,10 @@ probar-integracion:  ## tests/integracion: necesita PostgreSQL, MySQL y SQL Serv
 probar-e2e:          ## tests/e2e: la CLI completa contra un servidor real; necesita PostgreSQL
 	MARGA_TEST_DB_URL=$${MARGA_TEST_DB_URL:-$(BD_PRUEBAS)} go test -count=1 ./tests/e2e/...
 
-probar-todo:         ## las tres
+probar-web:          ## tests/web: la web en un navegador (Playwright); necesita PostgreSQL y Node
+	cd tests/web && npm ci --no-audit --no-fund && npx playwright install chromium && MARGA_TEST_DB_URL=$${MARGA_TEST_DB_URL:-$(BD_PRUEBAS)} npx playwright test
+
+probar-todo:         ## todas las de Go (las de la web van aparte: probar-web)
 	MARGA_TEST_DB_URL=$${MARGA_TEST_DB_URL:-$(BD_PRUEBAS)} MARGA_TEST_MYSQL_URL=$${MARGA_TEST_MYSQL_URL:-$(MYSQL_PRUEBAS)} MARGA_TEST_SQLSERVER_URL="$${MARGA_TEST_SQLSERVER_URL:-$(SQLSERVER_PRUEBAS)}" go test -count=1 ./...
 
 css:                 ## regenera internal/vistas/web/assets/css/marga.css

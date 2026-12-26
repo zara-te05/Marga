@@ -71,6 +71,49 @@ jobs:
       - name: Pruebas de punta a punta (tests/e2e)
         run: go test -race -count=1 ./tests/e2e/...
 
+  web:
+    name: Pruebas de la web (navegador)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MARGA_TEST_DB_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+    defaults:
+      run:
+        working-directory: tests/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar Playwright y Chromium
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Pruebas de la web (tests/web)
+        run: npx playwright test
+      - name: Guardar capturas y trazas si algo falla
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pruebas-web
+          path: tests/web/.salida/
+          include-hidden-files: true
+          retention-days: 7
+
   unitarias:
     name: Pruebas unitarias en ${{ matrix.so }}
     runs-on: ${{ matrix.so }}

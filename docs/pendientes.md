@@ -47,7 +47,7 @@ Crear, trabajar, decidir y destruir siempre. Lo que se sube es la migración, no
 ## 5. Servidor y web
 
 - [x] Que la web revise los objetos repetibles (`sql/`) y se apliquen en entornos con aprobación.
-- [ ] Pruebas e2e de la web (hoy solo hay e2e de la CLI).
+- [x] Pruebas e2e de la web en un navegador (`tests/web`).
 
 ## 6. Calidad y CI
 
