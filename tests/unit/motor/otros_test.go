@@ -60,3 +60,12 @@ func TestOtrosObjetosSQLServer(t *testing.T) {
 		t.Errorf("reinicio de secuencia: %q %v", g.Up, g.Avisos)
 	}
 }
+
+// SQL Server busca los tipos de las columnas al compilar el lote: un tipo alias tiene que
+// crearse en un lote anterior al del tipo de tabla que lo usa.
+func TestTipoAliasAntesDelTipoDeTabla(t *testing.T) {
+	b := esquema.Esquema{Version: esquema.VersionActual, Motor: "sqlserver",
+		Dominios: []esquema.Dominio{{Nombre: "codigo", Base: "varchar(10)", NoNulo: true}},
+		Otros:    []esquema.Otro{{Tipo: esquema.OtroTipoTabla, Nombre: "lineas", Definicion: "AS TABLE (\n    cod codigo NOT NULL\n)"}}}
+	enOrden(t, sqlserver.Generar(esquema.Esquema{}, b).Up, "CREATE TYPE codigo FROM", "\nGO\n", "CREATE TYPE lineas AS TABLE")
+}
