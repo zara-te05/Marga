@@ -206,7 +206,7 @@ func triggerTocado(t esquema.Trigger, b esquema.Esquema, tocado map[string]bool)
 }
 
 func reMenciona(col string) *regexp.Regexp {
-	return regexp.MustCompile(`(?i)(^|[^a-z0-9_])"?` + regexp.QuoteMeta(col) + `"?($|[^a-z0-9_])`)
+	return regexp.MustCompile(`(?i)(^|[^a-z0-9_])"?` + regexp.QuoteMeta(sinComillas(col)) + `"?($|[^a-z0-9_])`)
 }
 
 // ordenVistas ordena las vistas de `vs` para que cada una vaya después de las

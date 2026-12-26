@@ -4,9 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 
-	"github.com/lib/pq"
 	"github.com/zara-te05/Marga/internal/modelos/esquema"
 )
 
@@ -112,21 +110,4 @@ func (Motor) Preparacion(ctx context.Context, q Querier) (crear, quitar []string
 		quitar = append(quitar, "DROP SCHEMA IF EXISTS "+esquemas[i]+";")
 	}
 	return crear, quitar, nil
-}
-
-// citar pone comillas solo si el nombre las necesita ("uuid-ossp", esquema.tabla queda igual).
-func citar(n string) string {
-	partes := strings.Split(n, ".")
-	for i, p := range partes {
-		simple := p != ""
-		for _, r := range p {
-			if !(r == '_' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
-				simple = false
-			}
-		}
-		if !simple {
-			partes[i] = pq.QuoteIdentifier(p)
-		}
-	}
-	return strings.Join(partes, ".")
 }

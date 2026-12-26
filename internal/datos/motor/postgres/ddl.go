@@ -19,6 +19,7 @@ func (Dialecto) DDLTrigger(t esquema.Trigger) string { return DDLTrigger(t) }
 
 // DDL reconstruye la definición de la tabla de forma legible.
 func DDLTabla(t esquema.Tabla) string {
+	t = tablaCitada(t)
 	if esParticion(t) {
 		s := crearParticion(t) + "\n"
 		for _, c := range t.Checks {
@@ -36,7 +37,7 @@ func DDLTabla(t esquema.Tabla) string {
 		partes = append(partes, "    "+c.Nombre+" "+c.Tipo+Modificadores(c))
 	}
 	if len(t.PK) > 0 {
-		partes = append(partes, "    PRIMARY KEY ("+strings.Join(t.PK, ", ")+")")
+		partes = append(partes, "    "+defPK(t))
 	}
 	for _, f := range t.FKs {
 		p := fmt.Sprintf("    FOREIGN KEY (%s) REFERENCES %s (%s)", strings.Join(f.Columnas, ", "), f.Tabla, strings.Join(f.RefColumnas, ", "))
@@ -94,7 +95,7 @@ func Modificadores(c esquema.Columna) string {
 }
 
 func DDLFuncion(f esquema.Funcion) string {
-	b := esquema.Esquema{Version: esquema.VersionActual, Funciones: []esquema.Funcion{f}}
+	b := citado(esquema.Esquema{Version: esquema.VersionActual, Funciones: []esquema.Funcion{f}})
 	return crearFuncion(f) + "\n" + lineas(planificarExtras(esquema.Esquema{}, b, nil).finales)
 }
 
@@ -102,8 +103,8 @@ func crearFuncion(f esquema.Funcion) string { return strings.TrimRight(f.Definic
 
 // Crear devuelve el CREATE de la vista (y sus índices si es materializada).
 func DDLVista(v esquema.Vista) string {
-	b := esquema.Esquema{Vistas: []esquema.Vista{v}}
-	return crearVista(v) + lineas(planificarExtras(esquema.Esquema{}, b, nil).finales)
+	b := citado(esquema.Esquema{Vistas: []esquema.Vista{v}})
+	return crearVista(b.Vistas[0]) + lineas(planificarExtras(esquema.Esquema{}, b, nil).finales)
 }
 
 func crearVista(v esquema.Vista) string {
@@ -125,7 +126,7 @@ func crearVista(v esquema.Vista) string {
 func DDLTrigger(t esquema.Trigger) string {
 	s := t.Definicion + ";\n"
 	if t.Desactivado {
-		s += fmt.Sprintf("ALTER TABLE %s DISABLE TRIGGER %s;\n", t.Tabla, t.Nombre)
+		s += fmt.Sprintf("ALTER TABLE %s DISABLE TRIGGER %s;\n", citar(t.Tabla), citarUno(t.Nombre))
 	}
 	return s
 }
@@ -135,5 +136,5 @@ func DDLEnum(e esquema.Enum) string {
 	for i, v := range e.Valores {
 		vals[i] = pq.QuoteLiteral(v)
 	}
-	return fmt.Sprintf("CREATE TYPE %s AS ENUM (%s);\n", e.Nombre, strings.Join(vals, ", "))
+	return fmt.Sprintf("CREATE TYPE %s AS ENUM (%s);\n", citar(e.Nombre), strings.Join(vals, ", "))
 }

@@ -19,6 +19,7 @@ import (
 
 // Generar produce el UP (antes → despues) y el DOWN (despues → antes).
 func Generar(antes, despues esquema.Esquema) esquema.Cambios {
+	antes, despues = citado(antes), citado(despues)
 	up, avisos := sentencias(antes, despues)
 	down, _ := sentencias(despues, antes)
 	return esquema.Cambios{Up: unir(up), Down: unir(down), Avisos: avisos}
@@ -40,7 +41,8 @@ func defColumna(tabla string, c esquema.Columna) string {
 	if i := strings.LastIndex(tabla, "."); i >= 0 {
 		esq, nombre = tabla[:i], tabla[i+1:]
 	}
-	if m := reNextval.FindStringSubmatch(c.Defecto); m != nil && m[2] == nombre+"_"+c.Nombre+"_seq" &&
+	esq, nombre = sinComillas(esq), sinComillas(nombre)
+	if m := reNextval.FindStringSubmatch(c.Defecto); m != nil && m[2] == nombre+"_"+sinComillas(c.Nombre)+"_seq" &&
 		(m[1] == esq || (m[1] == "" && esq == "public")) {
 		switch c.Tipo {
 		case "integer":
@@ -54,13 +56,24 @@ func defColumna(tabla string, c esquema.Columna) string {
 	return c.Nombre + " " + c.Tipo + Modificadores(c)
 }
 
+// defPK: la llave primaria, con su nombre si no es el que PostgreSQL le pondría. Hay que
+// conservarlo: una migración posterior la quita por su nombre.
+func defPK(t esquema.Tabla) string {
+	s := "PRIMARY KEY (" + strings.Join(t.PK, ", ") + ")"
+	tabla := sinComillas(t.Nombre[strings.LastIndex(t.Nombre, ".")+1:])
+	if n := sinComillas(t.PKNombre); n != "" && n != tabla+"_pkey" {
+		return "CONSTRAINT " + t.PKNombre + " " + s
+	}
+	return s
+}
+
 func crearTabla(t esquema.Tabla) string {
 	partes := make([]string, 0, len(t.Columnas)+1)
 	for _, c := range t.Columnas {
 		partes = append(partes, "    "+defColumna(t.Nombre, c))
 	}
 	if len(t.PK) > 0 {
-		partes = append(partes, "    PRIMARY KEY ("+strings.Join(t.PK, ", ")+")")
+		partes = append(partes, "    "+defPK(t))
 	}
 	s := fmt.Sprintf("CREATE TABLE %s (\n%s\n)", t.Nombre, strings.Join(partes, ",\n"))
 	if t.Particion != "" {
@@ -98,6 +111,9 @@ func nombresOrdenados(e esquema.Esquema) []string {
 func quitarIndice(tabla string, i esquema.Indice) string {
 	if i.Restriccion {
 		return fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT IF EXISTS %s;", tabla, i.Nombre)
+	}
+	if j := strings.LastIndex(tabla, "."); j >= 0 { // el índice vive en el esquema de su tabla
+		return fmt.Sprintf("DROP INDEX IF EXISTS %s.%s;", tabla[:j], i.Nombre)
 	}
 	return fmt.Sprintf("DROP INDEX IF EXISTS %s;", i.Nombre)
 }
@@ -174,7 +190,7 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 			if esParticion(*tb) {
 				particiones = append(particiones, *tb)
 				if len(tb.PK) > 0 {
-					pks = append(pks, fmt.Sprintf("ALTER TABLE %s ADD PRIMARY KEY (%s);", n, strings.Join(tb.PK, ", ")))
+					pks = append(pks, fmt.Sprintf("ALTER TABLE %s ADD %s;", n, defPK(*tb)))
 				}
 			} else {
 				crear = append(crear, crearTabla(*tb))
@@ -193,10 +209,11 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 
 		if strings.Join(ta.PK, ",") != strings.Join(tb.PK, ",") {
 			if len(ta.PK) > 0 && ta.PKNombre != "" {
-				pks = append(pks, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT %s;", n, ta.PKNombre))
+				// Antes que las columnas: PostgreSQL no quita el NOT NULL de una que está en la llave.
+				quitarIdx = append(quitarIdx, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT %s;", n, ta.PKNombre))
 			}
 			if len(tb.PK) > 0 {
-				pks = append(pks, fmt.Sprintf("ALTER TABLE %s ADD PRIMARY KEY (%s);", n, strings.Join(tb.PK, ", ")))
+				pks = append(pks, fmt.Sprintf("ALTER TABLE %s ADD %s;", n, defPK(*tb)))
 			}
 		}
 		idxA := map[string]string{}
@@ -240,7 +257,7 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 
 	var todo []string
 	for _, grupo := range [][]string{
-		inicio,
+		inicio, esquemasNuevos(a, b),
 		x.quitarPoliticas, p.quitarTriggers, p.quitarVistas, p.quitarChecks, x.quitarChecksDom, p.quitarFunciones, // 1, 2: quitar lo que depende
 		quitarFK, x.separar, quitarIdx, borrar, // 3: cambiar tipos, funciones y tablas
 		p.crearTipos, x.crearDominios, p.funcionesAntes, x.dominiosF, x.cambiarDominios,
@@ -254,6 +271,23 @@ func sentencias(a, b esquema.Esquema) ([]string, []string) {
 		todo = append(todo, grupo...)
 	}
 	return todo, avisos
+}
+
+// esquemasNuevos: los que usan las tablas de b y ninguna de a. No se borran en el DOWN:
+// pueden tener otras cosas que Marga no ve.
+func esquemasNuevos(a, b esquema.Esquema) []string {
+	ya := map[string]bool{"public": true}
+	for _, t := range a.Tablas {
+		ya[esquemaPg(t.Nombre)] = true
+	}
+	var out []string
+	for _, n := range nombresOrdenados(b) {
+		if e := esquemaPg(n); !ya[e] {
+			ya[e] = true
+			out = append(out, "CREATE SCHEMA IF NOT EXISTS "+e+";")
+		}
+	}
+	return out
 }
 
 func cambiosColumnas(ta, tb esquema.Tabla, recreados map[string]bool) ([]string, []string) {
