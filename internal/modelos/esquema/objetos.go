@@ -12,6 +12,7 @@ type Dialecto interface {
 	DDLTabla(Tabla) string
 	DDLEnum(Enum) string
 	DDLDominio(Dominio) string
+	DDLOtro(Otro) string
 	DDLFuncion(Funcion) string
 	DDLVista(Vista) string
 	DDLTrigger(Trigger) string
@@ -199,6 +200,9 @@ func (e Esquema) Objetos(d Dialecto) []Objeto {
 	for _, t := range e.Triggers {
 		out = append(out, Objeto{"trigger", t.Etiqueta(), d.DDLTrigger(t)})
 	}
+	for _, o := range e.Otros {
+		out = append(out, Objeto{"tipo", o.Etiqueta(), d.DDLOtro(o)})
+	}
 	return out
 }
 
@@ -217,6 +221,8 @@ func Completar(viejo, actual Esquema) (Esquema, []string) {
 	}
 	e, nuevos := completar2(viejo, actual)
 	e, mas := completar3(e, actual)
+	nuevos = append(nuevos, mas...)
+	e, mas = completar4(e, actual)
 	return e, append(nuevos, mas...)
 }
 
@@ -295,6 +301,7 @@ func compararObjetos(a, d Esquema) []string {
 	}
 
 	out = append(out, compararDominios(a, d)...)
+	out = append(out, compararOtros(a, d)...)
 
 	// Funciones y procedimientos
 	for _, fd := range d.Funciones {

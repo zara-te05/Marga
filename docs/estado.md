@@ -39,6 +39,8 @@ Tiene dos piezas:
 - [x] Orden por dependencias (pg_depend, incluso a nivel de columna) al crear y borrar.
 - [x] Comentarios, permisos (`GRANT`), seguridad por filas, dominios y particiones, según lo que
       tiene cada motor (la tabla está en `docs/cli.md`).
+- [x] SQL Server: secuencias, sinónimos, tipos de tabla, particiones y `SECURITY POLICY`.
+- [x] PostgreSQL: comillas en los nombres con mayúsculas o reservados, y el nombre de la llave primaria.
 - [x] Renombres sin perder datos (`commit --renombrar`, o la pregunta en la terminal). En MySQL y
       SQL Server no se puede si un CHECK o una columna calculada usa el nombre: Marga lo dice.
 - [x] Quitar o reordenar valores de un ENUM: recrea el tipo y convierte las columnas.
@@ -156,8 +158,7 @@ Tiene dos piezas:
    - Pruebas: `tests/unit/motor/sqlserver_test.go`, `tests/unit/riesgo/sqlserver_test.go`,
      `tests/integracion/sqlserver`, `…/migrador/sqlserver_test.go`, `…/cli/sqlserver_test.go`
      (`MARGA_TEST_SQLSERVER_URL`). En CI corre contra `mssql/server:2022-latest`.
-   - Falta: secuencias, sinónimos, tipos de tabla, tablas temporales y probarlo
-     con SQL Server 2017/2019 y Azure SQL (las pruebas de integración usan 2022).
+   - SQL Server 2017 y 2019 se prueban aparte (`.github/workflows/sqlserver.yml`). Falta probar Azure SQL.
 5. [ ] **SQLite**.
 6. [ ] **MongoDB** (al final): no tiene esquema fijo; habría que versionar validadores e
        índices, no tablas.
@@ -170,7 +171,7 @@ Tiene dos piezas:
 
 ### Esquema
 
-- [ ] En SQL Server: `SECURITY POLICY` (RLS) y funciones de partición.
+- [ ] En SQL Server: tablas temporales (`SYSTEM_VERSIONING`), índices XML, espaciales y `FULLTEXT`.
 - [ ] Permisos por esquema o por base, y `ALTER DEFAULT PRIVILEGES`.
 - [ ] Migraciones de datos largas por lotes.
 
@@ -185,7 +186,7 @@ Tiene dos piezas:
 ### Calidad
 
 - [ ] Más pruebas e2e de la web (hoy las e2e cubren la CLI contra un servidor real).
-- [ ] Pruebas de integración en Windows y macOS (hoy ahí corren solo las unitarias).
+- [ ] Pruebas de integración en Windows (hoy ahí corren solo las unitarias; en macOS solo se compila).
 
 ---
 

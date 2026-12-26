@@ -110,7 +110,7 @@ func leerPermisos(ctx context.Context, q Querier, e *esquema.Esquema) error {
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, LATERAL aclexplode(c.relacl) g
 		WHERE c.relkind IN ('r', 'p', 'v', 'm') AND g.grantee <> c.relowner AND `+filtroEsquemas+`
 		UNION ALL
-		SELECT n.nspname, c.relname, quote_ident(a.attname), '', `+rolDePermiso+`
+		SELECT n.nspname, c.relname, a.attname::text, '', `+rolDePermiso+`
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped, LATERAL aclexplode(a.attacl) g
 		WHERE c.relkind IN ('r', 'p', 'v', 'm') AND g.grantee <> c.relowner AND `+filtroEsquemas+`
@@ -589,7 +589,7 @@ func planificarExtras(a, b esquema.Esquema, tocado map[string]bool) extras {
 
 func tieneColumna(t esquema.Tabla, col string) bool {
 	for _, c := range t.Columnas {
-		if c.Nombre == col || pq.QuoteIdentifier(c.Nombre) == col {
+		if c.Nombre == col {
 			return true
 		}
 	}
@@ -629,3 +629,6 @@ func ordenDominios(ds []esquema.Dominio) []esquema.Dominio {
 	}
 	return out
 }
+
+// DDLOtro: hoy solo SQL Server tiene objetos de estos.
+func (Dialecto) DDLOtro(esquema.Otro) string { return "" }

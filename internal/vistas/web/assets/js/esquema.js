@@ -48,7 +48,7 @@
     const d = await API.get(`/repos/${repo.id}/entornos/${encodeURIComponent(nombre)}`);
     esquema = d.esquema && d.esquema.tablas ? d.esquema : { tablas: [] };
     // Entornos reportados por una CLI anterior no traen estos objetos.
-    ['funciones', 'vistas', 'triggers', 'tipos', 'dominios'].forEach(k => { esquema[k] = esquema[k] || []; });
+    ['funciones', 'vistas', 'triggers', 'tipos', 'dominios', 'otros'].forEach(k => { esquema[k] = esquema[k] || []; });
     esquema.tablas.forEach(t => { t.checks = t.checks || []; });
     const objetos = listaObjetos();
     $('s-info').textContent = `${API.contarObjetos([...esquema.tablas.map(() => ({ tipo: 'tabla' })), ...objetos]) || '0 tablas'} · reportado ${API.timeAgo(d.reportado_en)}`;
@@ -225,6 +225,10 @@
     esquema.dominios.forEach(d => out.push({ tipo: 'tipo', nombre: d.nombre, detalle: d.base,
       ddl: `CREATE DOMAIN ${d.nombre} AS ${d.base}${d.defecto ? ' DEFAULT ' + d.defecto : ''}${d.no_nulo ? ' NOT NULL' : ''}` +
         (d.checks || []).map(c => `\n    CONSTRAINT ${c.nombre} ${c.definicion}`).join('') + ';' + extras(d.nombre, d) }));
+    const clase = { secuencia: 'SEQUENCE', sinonimo: 'SYNONYM', tipo_tabla: 'TYPE', funcion_particion: 'PARTITION FUNCTION',
+      esquema_particion: 'PARTITION SCHEME', politica_seguridad: 'SECURITY POLICY' };
+    esquema.otros.forEach(x => out.push({ tipo: 'tipo', nombre: x.nombre, detalle: ({ sinonimo: 'sinónimo', tipo_tabla: 'tipo de tabla', funcion_particion: 'función de partición', esquema_particion: 'esquema de partición', politica_seguridad: 'política de seguridad' })[x.tipo] || x.tipo, depende: x.depende || [],
+      ddl: `CREATE ${clase[x.tipo]} ${x.nombre} ${x.definicion};` }));
     esquema.funciones.forEach(f => out.push({ tipo: f.procedimiento ? 'procedimiento' : 'funcion', nombre: `${f.nombre}(${f.tipos})`,
       ddl: f.definicion.replace(/[\s;]+$/, '') + ';' + extras(`${f.nombre}(${f.tipos})`, f), detalle: f.procedimiento ? '' : '→ ' + f.retorno,
       alerta: f.security_definer && !f.search_path ? 'SECURITY DEFINER sin search_path' : '', depende: f.depende || [] }));

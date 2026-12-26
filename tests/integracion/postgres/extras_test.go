@@ -201,3 +201,45 @@ CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1';`)
 		t.Fatalf("no debía generar nada:\n%s\n%s", g.Up, g.Down)
 	}
 }
+
+// Nombres que necesitan comillas (mayúsculas, como los de Prisma o Entity Framework, y
+// palabras reservadas), en todos los objetos.
+func TestNombresConComillas(t *testing.T) {
+	crearRoles(t, "marga_lector")
+	gen := idaYVuelta(t, `
+CREATE SCHEMA IF NOT EXISTS "Ventas";
+CREATE TYPE "EstadoPedido" AS ENUM ('Nuevo', 'Pagado');
+CREATE TABLE "Clientes" ("Id" serial PRIMARY KEY, "nombreCompleto" text NOT NULL, "order" int DEFAULT 1, viejo int);
+CREATE TABLE "user" (id int CONSTRAINT "PK_user" PRIMARY KEY, "group" text CONSTRAINT "CK_Group" CHECK ("group" <> ''), "un dato" int);
+CREATE TABLE "Ventas"."Pedidos" ("Id" int PRIMARY KEY, "ClienteId" int, "Estado" "EstadoPedido" DEFAULT 'Nuevo',
+  CONSTRAINT "FK_Pedidos_Clientes" FOREIGN KEY ("ClienteId") REFERENCES "Clientes" ("Id") ON DELETE CASCADE);
+CREATE UNIQUE INDEX "IX_Clientes_Nombre" ON "Clientes" ("nombreCompleto");
+CREATE INDEX "IX_Pedidos" ON "Ventas"."Pedidos" ("ClienteId");
+CREATE VIEW "VClientes" AS SELECT "Id", "nombreCompleto" FROM "Clientes";
+CREATE VIEW "VDoble" AS SELECT * FROM "VClientes";
+CREATE FUNCTION "MiFuncion"("X" int) RETURNS int LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION "Tocar"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+CREATE TRIGGER "TR_Clientes" BEFORE UPDATE OF "nombreCompleto" ON "Clientes" FOR EACH ROW EXECUTE FUNCTION "Tocar"();
+GRANT SELECT ("order"), UPDATE ("nombreCompleto") ON "Clientes" TO marga_lector;
+COMMENT ON COLUMN "Clientes"."order" IS 'orden';`, `
+DROP VIEW "VDoble"; DROP VIEW "VClientes"; DROP TRIGGER "TR_Clientes" ON "Clientes";
+ALTER TABLE "Clientes" ALTER COLUMN "nombreCompleto" TYPE varchar(90), DROP COLUMN viejo, ADD COLUMN "fechaAlta" date, ALTER COLUMN "order" SET NOT NULL;
+CREATE VIEW "VClientes" AS SELECT "Id", "nombreCompleto" FROM "Clientes";
+CREATE VIEW "VDoble" AS SELECT * FROM "VClientes";
+CREATE TRIGGER "TR_Clientes" BEFORE UPDATE OF "nombreCompleto" ON "Clientes" FOR EACH ROW EXECUTE FUNCTION "Tocar"();
+ALTER TABLE "Clientes" DISABLE TRIGGER "TR_Clientes";
+DROP INDEX "Ventas"."IX_Pedidos";
+ALTER TABLE "Ventas"."Pedidos" ALTER COLUMN "Estado" DROP DEFAULT;
+ALTER TYPE "EstadoPedido" RENAME TO x; CREATE TYPE "EstadoPedido" AS ENUM ('Pagado', 'Nuevo');
+ALTER TABLE "Ventas"."Pedidos" ALTER COLUMN "Estado" TYPE "EstadoPedido" USING "Estado"::text::"EstadoPedido", ALTER COLUMN "Estado" SET DEFAULT 'Nuevo'; DROP TYPE x;
+ALTER TABLE "user" DROP CONSTRAINT "CK_Group", ALTER COLUMN "un dato" SET DEFAULT 3, DROP CONSTRAINT "PK_user", ADD PRIMARY KEY (id, "un dato");
+DROP FUNCTION "MiFuncion"(int);
+CREATE TABLE "Clientes2" ("Id" int UNIQUE);`)
+	if !strings.Contains(gen.Up, `"fechaAlta" date`) {
+		t.Errorf("faltan comillas:\n%s", gen.Up)
+	}
+	// Los nombres sencillos siguen sin comillas.
+	if strings.Contains(gen.Up, `"viejo"`) || strings.Contains(gen.Up, `"marga_lector"`) {
+		t.Errorf("comillas de más:\n%s", gen.Up)
+	}
+}
