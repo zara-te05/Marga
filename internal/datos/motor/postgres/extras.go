@@ -629,3 +629,6 @@ func ordenDominios(ds []esquema.Dominio) []esquema.Dominio {
 	}
 	return out
 }
+
+// DDLOtro: hoy solo SQL Server tiene objetos de estos.
+func (Dialecto) DDLOtro(esquema.Otro) string { return "" }

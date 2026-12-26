@@ -60,6 +60,8 @@ func TestReglas(t *testing.T) {
 		{"quita valor de enum", "-- marga: quita a mano el valor 'enviado' del tipo estado (PostgreSQL no tiene DROP VALUE)", "x", []string{"quita-valor-enum"}, nil},
 		{"renombra valor de enum", "ALTER TYPE estado RENAME VALUE 'nuevo' TO 'creado';", "x", []string{"renombra-valor-enum"}, nil},
 		{"desactiva RLS", "ALTER TABLE notas DISABLE ROW LEVEL SECURITY;", "x", []string{"desactiva-rls"}, nil},
+		{"borra security policy", "DROP SECURITY POLICY dbo.mias;", "x", []string{"desactiva-rls"}, nil},
+		{"rehace security policy", "DROP SECURITY POLICY mias;\nCREATE SECURITY POLICY mias ADD FILTER PREDICATE dbo.f(a) ON dbo.t WITH (STATE = ON);", "x", nil, []string{"desactiva-rls"}},
 		{"borra política", "DROP POLICY mias ON notas;", "x", []string{"borra-politica"}, nil},
 		{"rehacer política no es borrarla", "DROP POLICY mias ON notas;\nCREATE POLICY mias ON notas USING (true);", "x", nil, []string{"borra-politica"}},
 		{"permiso a todos", "GRANT SELECT ON clientes TO PUBLIC;", "x", []string{"permiso-a-todos"}, nil},

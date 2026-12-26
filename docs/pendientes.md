@@ -30,15 +30,17 @@ Crear, trabajar, decidir y destruir siempre. Lo que se sube es la migración, no
 - [x] `commit --concurrente` para un índice por migración. (No es automático: dev no sabe qué tablas son grandes en prod.)
 - [ ] Migraciones de datos largas por lotes.
 - [x] Particiones, RLS, permisos, comentarios y dominios en `commit`, `drift` y `adoptar`.
-- [ ] SQL Server: `SECURITY POLICY` (RLS) y funciones de partición.
+- [x] SQL Server: `SECURITY POLICY` (RLS) y funciones de partición.
 - [ ] `marga checkout` también en proyectos con git.
 
 ## 4. Motores
 
 - [x] Bases por rama en MySQL y en SQL Server.
 - [ ] Probar MariaDB.
-- [ ] Probar SQL Server 2017, 2019 y Azure SQL (las pruebas usan 2022).
-- [ ] SQL Server: secuencias, sinónimos, tipos de tabla y tablas temporales.
+- [x] Probar SQL Server 2017 y 2019 (workflow aparte).
+- [ ] Probar Azure SQL (necesita una cuenta de Azure).
+- [x] SQL Server: secuencias, sinónimos y tipos de tabla.
+- [ ] SQL Server: tablas temporales (`SYSTEM_VERSIONING`).
 - [ ] SQLite.
 - [ ] MongoDB (al final: versionar validadores e índices).
 

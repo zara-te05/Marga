@@ -89,7 +89,7 @@ Con un nombre muestra su DDL: una tabla, una vista, un tipo, un trigger o una fu
 			linea(c, "%s", terminal.Resaltar(strings.Join(ddls, "\n\n")))
 			return nil
 		}
-		total := len(real.Tablas) + len(real.Tipos) + len(real.Dominios) + len(real.Funciones) + len(real.Vistas) + len(real.Triggers)
+		total := len(real.Tablas) + len(real.Tipos) + len(real.Dominios) + len(real.Otros) + len(real.Funciones) + len(real.Vistas) + len(real.Triggers)
 		if total == 0 {
 			linea(c, "La base %s no tiene tablas todavía", sNegri.Render(nombre))
 			return nil
@@ -99,7 +99,7 @@ Con un nombre muestra su DDL: una tabla, una vista, un tipo, un trigger o una fu
 			n        int
 			uno, mas string
 		}{{len(real.Tipos), "tipo", "tipos"}, {len(real.Dominios), "dominio", "dominios"}, {len(real.Funciones), "función", "funciones"},
-			{len(real.Vistas), "vista", "vistas"}, {len(real.Triggers), "trigger", "triggers"}} {
+			{len(real.Vistas), "vista", "vistas"}, {len(real.Triggers), "trigger", "triggers"}, {len(real.Otros), "objeto más", "objetos más"}} {
 			if x.n > 0 {
 				partes = append(partes, plural(x.n, x.uno, x.mas))
 			}

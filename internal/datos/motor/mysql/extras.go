@@ -262,3 +262,6 @@ func olvidarPermisos(ctx context.Context, db *sql.DB, base string) {
 		_, _ = db.ExecContext(ctx, s)
 	}
 }
+
+// DDLOtro: hoy solo SQL Server tiene objetos de estos.
+func (Dialecto) DDLOtro(esquema.Otro) string { return "" }

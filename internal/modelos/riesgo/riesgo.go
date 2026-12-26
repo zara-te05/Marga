@@ -191,7 +191,8 @@ var (
 	reAlterTipo      = regexp.MustCompile(`^ALTER TYPE ` + ident)
 	reDropTipo       = regexp.MustCompile(`^DROP TYPE (?:IF EXISTS )?([A-Z0-9_.", ]+?)( CASCADE| RESTRICT)?$`)
 	reRenameValor    = regexp.MustCompile(`^ALTER TYPE ` + ident + ` RENAME VALUE `)
-	reCreatePolitica = regexp.MustCompile(`^CREATE POLICY ` + ident)
+	reCreatePolitica = regexp.MustCompile(`^CREATE (?:SECURITY )?POLICY ` + ident)
+	reDropSeguridad  = regexp.MustCompile(`^DROP SECURITY POLICY (?:IF EXISTS )?` + ident)
 	reDropPolitica   = regexp.MustCompile(`^DROP POLICY (?:IF EXISTS )?` + ident)
 	reGrantPublico   = regexp.MustCompile(`^GRANT .* TO (?:.*, ?)?"?\[?PUBLIC\b`)
 	reEjecuta        = regexp.MustCompile(`EXECUTE (?:FUNCTION|PROCEDURE) "?([A-Z0-9_]+(?:\.[A-Z0-9_]+)?)"? ?\(`)
@@ -436,6 +437,12 @@ func AnalizarMotor(motor, up, down string) []Hallazgo {
 		}
 		if strings.Contains(f, " DISABLE ROW LEVEL SECURITY") {
 			add(s, "alto", "desactiva-rls", "Desactiva la seguridad por filas: cualquiera con permiso sobre la tabla verá todas sus filas.", "Confirma que nadie depende de esas políticas para no ver datos de otros.")
+		}
+		if m := reDropSeguridad.FindStringSubmatch(f); m != nil && !politicas[limpiar(m[1])] {
+			add(s, "alto", "desactiva-rls", "Borra la política de seguridad "+limpiar(m[1])+": cualquiera con permiso sobre sus tablas verá todas las filas.", "Confirma que nadie depende de ella para no ver datos de otros.")
+		}
+		if strings.Contains(f, "SECURITY POLICY") && strings.Contains(strings.ReplaceAll(f, " ", ""), "STATE=OFF") {
+			add(s, "alto", "desactiva-rls", "Deja apagada una política de seguridad: se verán todas las filas.", "")
 		}
 		if m := reDropPolitica.FindStringSubmatch(f); m != nil && !politicas[limpiar(m[1])] {
 			add(s, "medio", "borra-politica", "Borra la política "+limpiar(m[1])+": cambia qué filas puede ver o modificar cada quien.", "Sin ninguna política que lo permita, solo el dueño ve las filas.")

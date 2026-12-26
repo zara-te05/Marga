@@ -1,0 +1,45 @@
+name: SQL Server 2017 y 2019
+
+# El CI de cada pull request usa SQL Server 2022. Este prueba las versiones anteriores al
+# mezclar en main, o a mano desde la pestaña Actions, sin detener los pull requests.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    name: SQL Server ${{ matrix.version }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["2017", "2019"]
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:${{ matrix.version }}-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Marga_Clave123
+        ports:
+          - 1433:1433
+    env:
+      MARGA_TEST_SQLSERVER_URL: sqlserver://sa:Marga_Clave123@127.0.0.1:1433?database=master&encrypt=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Esperar a SQL Server
+        run: |
+          for i in $(seq 1 60); do
+            if docker logs "${{ job.services.sqlserver.id }}" 2>&1 | grep -q "SQL Server is now ready for client connections"; then sleep 5; exit 0; fi
+            sleep 2
+          done
+          docker logs "${{ job.services.sqlserver.id }}"; exit 1
+      # Sin las variables de los otros motores, sus pruebas se saltan.
+      - name: Pruebas de SQL Server
+        run: go test -count=1 ./tests/integracion/sqlserver ./tests/integracion/migrador ./tests/integracion/cli

@@ -58,7 +58,7 @@ type Tabla struct {
 
 	Comentario string `json:"comentario,omitempty"`
 	// Particion: "PARTITION BY RANGE (fecha)" (PostgreSQL) o la cláusula completa con sus
-	// particiones (MySQL).
+	// particiones (MySQL). En SQL Server, "ON esquema_de_particion (columna)".
 	Particion string `json:"particion,omitempty"`
 	// ParticionDe y Limites: esta tabla es una partición de otra (PostgreSQL). Sus columnas,
 	// llaves e índices heredados no se guardan: son los de la tabla de la que forma parte.
@@ -97,7 +97,8 @@ func etiqueta(nombre string) string {
 // VersionActual es la versión del formato JSON del esquema.
 // 1 (o 0, sin el campo): solo tablas. 2: también CHECK, funciones, vistas, triggers y ENUM.
 // 3: comentarios, permisos, seguridad por filas, particiones y dominios.
-const VersionActual = 3
+// 4: secuencias, sinónimos, tipos de tabla, particiones y políticas de SQL Server (Otros).
+const VersionActual = 4
 
 type Esquema struct {
 	Version   int       `json:"version"`
@@ -108,6 +109,7 @@ type Esquema struct {
 	Funciones []Funcion `json:"funciones"`
 	Vistas    []Vista   `json:"vistas"`
 	Triggers  []Trigger `json:"triggers"`
+	Otros     []Otro    `json:"otros,omitempty"`
 }
 
 func (e Esquema) Buscar(nombre string) *Tabla {

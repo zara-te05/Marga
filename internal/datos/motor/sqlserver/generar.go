@@ -406,7 +406,7 @@ func (g *generador) sentencias(a, b esquema.Esquema) ([]string, []string) {
 	}
 
 	// ---- Funciones, procedimientos y vistas
-	quitar, crearM := modulosQueCambian(a, b, tocadas)
+	quitar, crearM := modulosQueCambian(a, b, tocadas, tiposTablaQueCambian(a, b))
 	for i := len(quitar) - 1; i >= 0; i-- { // primero lo que depende de otros
 		quitarModulos = append(quitarModulos, quitar[i].quitar)
 	}
@@ -455,13 +455,15 @@ func (g *generador) sentencias(a, b esquema.Esquema) ([]string, []string) {
 
 	x := planificarExtras(a, b, rehechos, recrear)
 	avisos = append(avisos, x.avisos...)
+	y := planificarOtros(a, b, tocadas, rehechos)
+	avisos = append(avisos, y.avisos...)
 
 	var todo []string
 	for _, grupo := range [][]string{
-		quitarTriggers, quitarModulos, quitarFKs, quitarChecks, quitarIdx, quitarPKs, quitarDefaults,
+		y.quitarPoliticas, quitarTriggers, quitarModulos, y.quitarTiposTabla, quitarFKs, quitarChecks, quitarIdx, quitarPKs, quitarDefaults,
 		quitarCalculadas, quitarColumnas, borrar,
-		esquemas, x.crearTipos, crear, alterar, columnas, ponerDefaults, ponerPKs, ponerIdx, ponerChecks, ponerFKs,
-		crearModulos, crearTriggers, x.borrarTipos, x.finales,
+		esquemas, x.crearTipos, y.antesDeTablas, crear, alterar, columnas, ponerDefaults, ponerPKs, ponerIdx, ponerChecks, ponerFKs,
+		y.despuesDeTablas, crearModulos, crearTriggers, y.borrar, x.borrarTipos, y.ponerPoliticas, x.finales,
 	} {
 		todo = append(todo, grupo...)
 	}
@@ -588,7 +590,7 @@ func mismoModulo(a, b esquema.Esquema, clave string) bool {
 // Si uno se rehace, también los que dependen de él; y los que usan una tabla con
 // columnas que cambian o se borran (`tocadas`). Con SCHEMABINDING, SQL Server no
 // deja cambiar lo que usan mientras existan.
-func modulosQueCambian(a, b esquema.Esquema, tocadas map[string]bool) (quitar, crear []mod) {
+func modulosQueCambian(a, b esquema.Esquema, tocadas, tiposTabla map[string]bool) (quitar, crear []mod) {
 	ma, mb := modulos(a), modulos(b)
 	rehacer := map[string]bool{}
 	for k, m := range ma {
@@ -598,6 +600,11 @@ func modulosQueCambian(a, b esquema.Esquema, tocadas map[string]bool) (quitar, c
 		}
 		for _, d := range m.depende {
 			if tocadas[d] {
+				rehacer[k] = true
+			}
+		}
+		for n := range tiposTabla {
+			if esquema.Menciona(m.crear, n[strings.LastIndex(n, ".")+1:]) {
 				rehacer[k] = true
 			}
 		}

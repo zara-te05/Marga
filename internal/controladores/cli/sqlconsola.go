@@ -513,7 +513,13 @@ func describir(c *cobra.Command, e esquema.Esquema, nombre string) {
 	for _, t := range e.Tipos {
 		fila("tipo", t.Nombre, strings.Join(t.Valores, ", "))
 	}
-	if len(e.Tablas)+len(e.Vistas)+len(e.Funciones)+len(e.Tipos) == 0 {
+	for _, d := range e.Dominios {
+		fila("dominio", d.Nombre, d.Base)
+	}
+	for _, o := range e.Otros {
+		fila(strings.TrimSuffix(o.Etiqueta(), " "+o.Nombre), o.Nombre, "")
+	}
+	if vacio(e) {
 		linea(c, "%s", sTenue.Render("  (la base está vacía)"))
 	}
 }
@@ -526,7 +532,7 @@ func buscarDDL(e esquema.Esquema, buscado string) []string {
 		base, _, _ := strings.Cut(o.Nombre, "(")
 		etiqueta, _, _ := strings.Cut(o.Nombre, " ON ")
 		if o.Nombre == buscado || (o.Tipo == "funcion" || o.Tipo == "procedimiento") && base == buscado ||
-			o.Tipo == "trigger" && etiqueta == buscado {
+			o.Tipo == "trigger" && etiqueta == buscado || o.Tipo == "tipo" && strings.HasSuffix(o.Nombre, " "+buscado) {
 			ddls = append(ddls, strings.TrimRight(o.DDL, "\n"))
 		}
 	}

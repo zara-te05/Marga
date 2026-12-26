@@ -290,7 +290,7 @@ func (e *Esquema) renombrarColumna(r Renombre) {
 		for j := range t.Checks {
 			t.Checks[j].Definicion = cambiar(t.Checks[j].Definicion)
 		}
-		if k := strings.Index(t.Particion, "("); k >= 0 {
+		if k := strings.Index(t.Particion, "("); k >= 0 { // la llave de partición
 			t.Particion = t.Particion[:k] + cambiar(t.Particion[k:])
 		}
 		for j := range t.Politicas {

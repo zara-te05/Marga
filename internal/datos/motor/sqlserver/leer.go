@@ -164,6 +164,9 @@ func Leer(ctx context.Context, q Querier) (esquema.Esquema, error) {
 	if err := leerExtras(ctx, q, &e); err != nil {
 		return e, err
 	}
+	if err := leerOtros(ctx, q, &e); err != nil {
+		return e, err
+	}
 	return e, nil
 }
 
@@ -285,7 +288,10 @@ func leerIndices(ctx context.Context, q Querier, tabla func(string) *esquema.Tab
 		JOIN sys.objects o ON o.object_id = i.object_id
 		JOIN sys.schemas s ON s.schema_id = o.schema_id
 		LEFT JOIN sys.key_constraints kc ON kc.parent_object_id = i.object_id AND kc.unique_index_id = i.index_id
+		-- En un índice particionado, SQL Server agrega por su cuenta la columna de partición
+		-- (key_ordinal 0 y sin INCLUDE): no es parte de lo que se escribió.
 		LEFT JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+		     AND NOT (i.type IN (1, 2) AND ic.partition_ordinal > 0 AND ic.key_ordinal = 0 AND ic.is_included_column = 0)
 		LEFT JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
 		WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V') AND i.type IN (1, 2, 5, 6) AND i.is_hypothetical = 0
 		ORDER BY s.name, o.name, i.index_id, ic.is_included_column, ic.key_ordinal, ic.index_column_id`, func(r *sql.Rows) error {

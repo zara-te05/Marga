@@ -333,9 +333,9 @@ El DOWN hace exactamente lo inverso. Detalles:
 |---|---|---|---|
 | Comentarios | tablas, columnas, vistas, funciones, dominios | tablas y columnas | tablas, columnas y vistas (`MS_Description`) |
 | Permisos | tablas, columnas, vistas, funciones y secuencias de sus columnas | tablas, columnas y vistas | los dados a **roles** (`GRANT` y `DENY`) sobre tablas, vistas, funciones y procedimientos |
-| Seguridad por filas (RLS) | políticas, `ENABLE` y `FORCE` | no existe | no se sigue (`SECURITY POLICY`) |
+| Seguridad por filas (RLS) | políticas, `ENABLE` y `FORCE` | no existe | `SECURITY POLICY` |
 | Dominios | `CREATE DOMAIN` | no existen | tipos alias (`CREATE TYPE … FROM`) |
-| Particiones | `PARTITION BY`, `PARTITION OF`, unir y separar | `PARTITION BY` | no se siguen |
+| Particiones | `PARTITION BY`, `PARTITION OF`, unir y separar | `PARTITION BY` | funciones y esquemas de partición, y las tablas creadas sobre ellos |
 
 - **Roles y usuarios:** en PostgreSQL y MySQL Marga no los crea; deben existir en cada entorno, y la
   migración falla con un mensaje claro si falta uno. En SQL Server los roles son de cada base, así que se
@@ -347,6 +347,14 @@ El DOWN hace exactamente lo inverso. Detalles:
 - **Particiones en MySQL:** cualquier cambio reescribe la tabla completa.
 - `revisar` avisa si una migración desactiva RLS, borra una política o da permisos a `PUBLIC`.
 - Cambiar el tipo base de un dominio se hace a mano.
+
+En **SQL Server** también se siguen las secuencias, los sinónimos y los tipos de tabla (`CREATE TYPE … AS TABLE`):
+
+- Para cambiar un tipo de tabla, Marga quita y vuelve a crear los procedimientos y funciones que lo reciben.
+- Una secuencia nunca se reinicia sola en otros entornos, porque podría repetir números: Marga lo avisa.
+- Agregar o quitar límites de una función de partición usa `SPLIT` y `MERGE`. Particionar una tabla que ya
+  existe, o cambiar sus grupos de archivos, se hace a mano.
+- Una política de seguridad se quita y se vuelve a crear cuando cambia algo que usa.
 
 ## Análisis de riesgo
 
@@ -649,7 +657,7 @@ No se probó con MariaDB (su `information_schema` tiene diferencias).
 
 Todo lo de esta guía funciona igual con SQL Server 2017 o posterior y Azure SQL (`commit`, `up`,
 `down`, `status`, `drift`, `esquema`, `adoptar`, `verificar`, `revisar`, repetibles, seeds y
-`marga sql`), salvo las bases por rama. Marga reconoce el motor por la cadena, en cualquiera de
+`marga sql` y bases por rama; en Azure SQL, estas solo con `--vacia`). Marga reconoce el motor por la cadena, en cualquiera de
 las formas del driver de Microsoft:
 
 ```
@@ -694,7 +702,7 @@ Lo que conviene saber:
   `dbcreator`. Para leer vistas, funciones y triggers ajenos, `VIEW DEFINITION`. Los módulos
   cifrados (`WITH ENCRYPTION`) no se pueden leer.
 
-No sigue (todavía): secuencias, sinónimos, tipos de tabla, particiones, índices XML, espaciales y
+No sigue (todavía): índices XML, espaciales y
 `FULLTEXT`, tablas temporales (`SYSTEM_VERSIONING`) ni el orden de los triggers (`sp_settriggerorder`).
 Si la llave primaria es `NONCLUSTERED` y la tabla no tiene otro índice agrupado, al recrearla
 queda agrupada.

@@ -237,7 +237,11 @@ func crearTabla(t esquema.Tabla, conFKs bool) string {
 	for _, c := range t.Checks {
 		partes = append(partes, "    "+defCheck(c))
 	}
-	return fmt.Sprintf("CREATE TABLE %s (\n%s\n);", citarTabla(t.Nombre), strings.Join(partes, ",\n"))
+	s := fmt.Sprintf("CREATE TABLE %s (\n%s\n)", citarTabla(t.Nombre), strings.Join(partes, ",\n"))
+	if t.Particion != "" {
+		s += " " + t.Particion
+	}
+	return s + ";"
 }
 
 // DDLTabla reconstruye la definición completa de la tabla (para mostrarla).
