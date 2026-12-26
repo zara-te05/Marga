@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -28,6 +29,11 @@ type pedido struct {
 	Renombres   []string `json:"renombres"`
 	URL         string   `json:"url"`
 	Compartido  bool     `json:"compartido"`
+	Servidor    string   `json:"servidor"`
+	Email       string   `json:"email"`
+	Clave       string   `json:"clave"` // va por el entorno del comando, no en sus argumentos
+	Repo        int64    `json:"repo"`
+	Opcion      bool     `json:"opcion"`     // con datos de prueba, con riesgo alto… según la acción
 	Confirmado  string   `json:"confirmado"` // el nombre del entorno, escrito por la persona
 }
 
@@ -53,6 +59,29 @@ func (s *Servidor) argumentos(p *proyecto.Proyecto, x pedido) ([]string, error) 
 		return []string{"env", "add", tipo, "--", x.Entorno, strings.TrimSpace(x.URL)}, nil
 	case "push":
 		return []string{"push"}, nil
+	case "login":
+		if x.Servidor == "" || x.Email == "" || x.Clave == "" {
+			return mal("escribe el servidor, tu email y tu contraseña")
+		}
+		return []string{"login", "--servidor=" + x.Servidor, "--email=" + x.Email}, nil
+	case "logout":
+		return []string{"logout"}, nil
+	case "link":
+		if x.Servidor == "" || x.Repo <= 0 {
+			return mal("elige el proyecto del servidor")
+		}
+		return []string{"link", "--servidor=" + x.Servidor, "--repo=" + strconv.FormatInt(x.Repo, 10)}, nil
+	case "sandbox-probar", "sandbox-aceptar":
+		args := []string{"sandbox", strings.TrimPrefix(x.Accion, "sandbox-")}
+		if x.Opcion {
+			args = append(args, "--permitir-riesgo")
+		}
+		return args, nil
+	case "sandbox-descartar":
+		if x.Opcion {
+			return []string{"sandbox", "descartar", "--borrar-migraciones"}, nil
+		}
+		return []string{"sandbox", "descartar"}, nil
 	case "pull":
 		return []string{"pull"}, nil
 	}
@@ -89,6 +118,11 @@ func (s *Servidor) argumentos(p *proyecto.Proyecto, x pedido) ([]string, error) 
 		return confirmar("down", env, "--pasos=1")
 	case "aceptar-drift":
 		return confirmar("drift", env, "--aceptar")
+	case "sandbox-crear":
+		if x.Opcion {
+			return []string{"sandbox", "crear", env, "--seeds"}, nil
+		}
+		return []string{"sandbox", "crear", env}, nil
 	case "adoptar":
 		return []string{"adoptar", env}, nil
 	case "seed":
@@ -133,11 +167,16 @@ func (s *Servidor) comando(w http.ResponseWriter, r *http.Request, p *proyecto.P
 		return errEstado{errors.New("hay otro comando corriendo en este proyecto: espera a que termine"), http.StatusConflict}
 	}
 	defer uso.Unlock()
+	s.corren.Add(1)
+	defer s.corren.Done()
 
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	sal := &salida{enc: json.NewEncoder(w), rc: http.NewResponseController(w)}
 	c := s.marga(p.Raiz, args...)
 	c.Stdout, c.Stderr = sal, sal
+	if x.Accion == "login" {
+		c.Env = append(c.Env, "MARGA_PASSWORD="+x.Clave)
+	}
 	codigo := 0
 	if err := c.Run(); err != nil {
 		codigo = 1

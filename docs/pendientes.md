@@ -52,10 +52,11 @@ Crear, trabajar, decidir y destruir siempre. Lo que se sube es la migración, no
 ## App de escritorio
 
 - [x] `marga desktop`: bases, editor de SQL y cambios, en una ventana del navegador en modo app.
-- [ ] Sandboxes: crear, probar, aceptar y descartar con botones.
-- [ ] Diagrama del esquema de la base local.
-- [ ] `push`, `pull` y sesión del servidor.
-- [ ] Ventana nativa con Wails (necesita una Mac para compilar la de macOS).
+- [x] El corte: cada migración, una capa; cada base, una perforación.
+- [x] Sandboxes, diagrama del esquema, `push`, `pull` y sesión del servidor.
+- [x] Ventana propia en Windows (WebView2, sin compilador de C).
+- [ ] Ventana propia en Linux y macOS (necesita un compilador de C; la de macOS, además, una Mac).
+- [ ] Acceso directo en el menú Inicio y en el escritorio.
 
 ## 6. Calidad y CI
 

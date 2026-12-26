@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -43,7 +42,8 @@ El SQL que pruebas se deshace al terminar, salvo que marques guardarlo, y en las
 compartidas (staging, prod) solo se puede consultar.
 
 La app corre en tu máquina (127.0.0.1) y solo la puede usar la ventana que se abre: no
-compartas su dirección. Ciérrala con Ctrl+C.`,
+compartas su dirección. En Windows es una ventana propia; en Linux y macOS, una de
+Edge, Chrome, Brave o Chromium sin barras, y se cierra con Ctrl+C en la terminal.`,
 	Example: `  marga desktop
   marga desktop --navegador      en una pestaña de tu navegador`,
 	Args: cobra.NoArgs,
@@ -53,7 +53,7 @@ compartas su dirección. Ciérrala con Ctrl+C.`,
 			return err
 		}
 		op := escritorio.Opciones{Version: version.Texto(), Ejecutable: exe,
-			Resolver: entornoSinCrear, EsPersonal: esPersonal, EsProduccion: esProduccion, Sugerir: Sugerencia}
+			Resolver: entornoSinCrear, Rama: ramaDeTrabajo, EsPersonal: esPersonal, EsProduccion: esProduccion, Sugerir: Sugerencia}
 		if home, err := os.UserHomeDir(); err == nil {
 			op.Recientes = filepath.Join(home, ".marga", "escritorio.json")
 		}
@@ -82,6 +82,17 @@ compartas su dirección. Ciérrala con Ctrl+C.`,
 		fin := make(chan error, 1)
 		go func() { fin <- srv.Serve(l) }()
 
+		if !desktopFlags.sinAbrir && !desktopFlags.navegador {
+			// La ventana es la app: al cerrarla termina.
+			datos := ""
+			if op.Recientes != "" {
+				datos = filepath.Join(filepath.Dir(op.Recientes), "ventana")
+			}
+			if ventanaPropia(url, datos, func() { linea(c, "%s Marga está abierta. Se cierra con su ventana.", sAcento.Render("✓")) }) {
+				s.Esperar()
+				return srv.Close()
+			}
+		}
 		linea(c, "%s Marga está abierta. Déjala corriendo; Ctrl+C la cierra.", sAcento.Render("✓"))
 		if desktopFlags.sinAbrir {
 			linea(c, "  %s", url)
@@ -95,11 +106,8 @@ compartas su dirección. Ciérrala con Ctrl+C.`,
 		case err := <-fin:
 			return err
 		case <-ctx.Done():
-			// Espera a que termine un comando que esté corriendo (una migración a la mitad).
-			cierre, cancelar := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancelar()
-			_ = srv.Shutdown(cierre)
-			return nil
+			s.Esperar()
+			return srv.Close()
 		}
 	},
 }

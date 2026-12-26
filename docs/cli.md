@@ -32,12 +32,20 @@ nueva, con el comando para actualizar (`winget upgrade`, `scoop update`, `brew u
 `marga desktop` abre Marga en una ventana. No necesita servidor ni internet. Desde cualquier carpeta sirve:
 si no hay un proyecto ahí, eliges uno o lo creas en la ventana.
 
-- **Bases:** el estado de cada entorno, qué falta aplicar, su drift y botones para aplicar, revertir, probar
-  todas las migraciones en una base desechable o adoptar una base que ya tenía tablas.
+- **Bases:** el proyecto dibujado como un corte del terreno. Cada migración es una capa (la más vieja, abajo) y
+  cada base, una perforación. Donde a una base le falta una migración, la capa se acaba antes de llegar y el
+  terreno baja; lo que falta se ve punteado encima. Una línea roja, como una falla, marca una base que
+  alguien cambió sin migración. El color y la trama dicen qué hace cada una. Al elegir una base salen sus
+  botones: aplicar, revertir, probar todas o adoptar una que ya tenía tablas.
 - **Editor:** los archivos de `migrations/`, `sql/` y `seeds/`, las tablas de tu base y una pestaña *Consulta*
-  para probar SQL. Autocompleta tus tablas y columnas. Ctrl+Enter ejecuta lo seleccionado (o todo) y Ctrl+S guarda.
+  para probar SQL. Autocompleta tus tablas y columnas. Ctrl+Enter ejecuta lo seleccionado (o todo) y Ctrl+S
+  guarda. Lo que no guardes se recupera al volver a abrir.
 - **Cambios:** lo que cambiaste en tu base, el UP y el DOWN que saldrían, los renombres que Marga sospecha y
   un botón para crear la migración (`marga commit`).
+- **Esquema:** el diagrama de las tablas; las que sostienen a otras quedan abajo. Al elegir una se ve su SQL y qué
+  depende de ella.
+- **Sandbox:** crear una base desechable, trabajar en ella, probarla y aceptarla o descartarla.
+- **Equipo:** entrar a tu servidor, vincular el proyecto, enviar (`push`) y bajar (`pull`).
 
 Lo que conviene saber:
 
@@ -47,9 +55,11 @@ Lo que conviene saber:
 - Los botones corren el comando real de la CLI y enseñan su salida: da igual si usas la app o la terminal.
 - Si otro programa o git cambió un archivo que tienes abierto, la app avisa antes de pisarlo.
 - La app corre en `127.0.0.1` y solo la usa la ventana que se abre: su dirección lleva una clave que cambia
-  cada vez. No la compartas. Se cierra con Ctrl+C en la terminal.
+  cada vez. No la compartas.
 
-Usa Edge, Chrome, Brave o Chromium en modo app; si no hay ninguno, tu navegador de siempre. Con
+En Windows es una ventana propia (usa WebView2, que viene con Windows 11 y con Edge) y la app termina al
+cerrarla. En Linux y macOS, o si falta WebView2, usa Edge, Chrome, Brave o Chromium en modo app, o tu navegador
+de siempre, y se cierra con Ctrl+C en la terminal. Con
 `--navegador` se abre en una pestaña y con `--sin-abrir` solo muestra la dirección.
 
 ## `marga ui`: el panel

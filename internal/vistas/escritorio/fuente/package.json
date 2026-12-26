@@ -13,6 +13,9 @@
     "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.5",
+    "@fontsource-variable/archivo": "^6.0.0",
+    "@fontsource-variable/besley": "^6.0.0",
+    "@fontsource-variable/commit-mono": "^6.0.0",
     "@lezer/highlight": "1.2.3",
     "esbuild": "0.28.2"
   }

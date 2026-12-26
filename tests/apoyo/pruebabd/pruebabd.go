@@ -49,7 +49,20 @@ func Nueva(t testing.TB) string {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		_, _ = admin.ExecContext(ctx, `DROP DATABASE IF EXISTS `+nombre+` WITH (FORCE)`)
+		// También las que la prueba haya creado para sus ramas (nombre__rama).
+		nombres := []string{nombre}
+		if rows, err := admin.QueryContext(ctx, `SELECT datname FROM pg_database WHERE starts_with(datname, $1)`, nombre+"__"); err == nil {
+			for rows.Next() {
+				var n string
+				if rows.Scan(&n) == nil {
+					nombres = append(nombres, n)
+				}
+			}
+			rows.Close()
+		}
+		for _, n := range nombres {
+			_, _ = admin.ExecContext(ctx, `DROP DATABASE IF EXISTS "`+n+`" WITH (FORCE)`)
+		}
 		admin.Close()
 	})
 	return u.String()

@@ -37,6 +37,7 @@ type Opciones struct {
 
 	// Resolver da la base de la rama de git actual, sin crear nada; falta explica por qué no hay.
 	Resolver     func(p *proyecto.Proyecto, nombre string, e proyecto.Entorno) (res proyecto.Entorno, falta string, err error)
+	Rama         func(p *proyecto.Proyecto) string // la rama en la que se trabaja
 	EsPersonal   func(nombre string, e proyecto.Entorno) bool
 	EsProduccion func(nombre string) bool
 	Sugerir      func(error) string
@@ -49,6 +50,7 @@ type Servidor struct {
 	mu       sync.Mutex
 	abiertos map[string]bool        // proyectos que se pueden usar en esta sesión
 	ocupados map[string]*sync.Mutex // un comando a la vez por proyecto
+	corren   sync.WaitGroup
 }
 
 func Nuevo(op Opciones) (*Servidor, error) {
@@ -72,7 +74,12 @@ func init() {
 	_ = mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
 	_ = mime.AddExtensionType(".css", "text/css; charset=utf-8")
 	_ = mime.AddExtensionType(".svg", "image/svg+xml")
+	_ = mime.AddExtensionType(".woff2", "font/woff2")
 }
+
+// Esperar vuelve cuando terminan los comandos que estén corriendo: cerrar la app no debe cortar
+// una migración a la mitad.
+func (s *Servidor) Esperar() { s.corren.Wait() }
 
 const cabeceraClave = "X-Marga-Clave"
 
@@ -102,6 +109,8 @@ func (s *Servidor) Handler() http.Handler {
 	api("POST /api/cambios", s.con(s.cambios))
 	api("GET /api/archivo", s.con(s.leerArchivo))
 	api("PUT /api/archivo", s.con(s.guardarArchivo))
+	api("GET /api/equipo", s.con(s.verEquipo))
+	api("GET /api/equipo/proyectos", s.con(s.proyectosDelServidor))
 	api("POST /api/comando", s.con(s.comando))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		escribir(w, http.StatusNotFound, map[string]string{"error": "ruta desconocida"})
@@ -111,7 +120,7 @@ func (s *Servidor) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "+
-			"connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+			"font-src 'self'; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")

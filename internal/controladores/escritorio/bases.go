@@ -47,13 +47,30 @@ func (s *Servidor) verProyecto(w http.ResponseWriter, _ *http.Request, p *proyec
 		return 2
 	}
 	slices.SortStableFunc(entornos, func(a, b resumenEntorno) int { return rango(a) - rango(b) })
+	locales, err := p.TodasLasMigraciones()
+	if err != nil {
+		return err
+	}
+	type capa struct {
+		ID     string `json:"id"`
+		Clase  string `json:"clase"`
+		Lineas int    `json:"lineas"`
+	}
+	capas := []capa{}
+	for _, l := range locales {
+		capas = append(capas, capa{l.ID(), claseDe(l.Up), strings.Count(strings.TrimSpace(l.Up), "\n") + 1})
+	}
+	sandbox, err := verSandbox(p)
+	if err != nil {
+		return err
+	}
 	archivos, err := listarArchivos(p)
 	if err != nil {
 		return err
 	}
 	return bien(w, map[string]any{"nombre": nombreDe(p), "ruta": p.Raiz, "motor": p.Config.Motor,
 		"servidor": p.Config.Servidor, "vinculado": p.Config.Servidor != "" && p.Config.RepoID != 0,
-		"entornos": entornos, "archivos": archivos})
+		"entornos": entornos, "archivos": archivos, "migraciones": capas, "sandbox": sandbox})
 }
 
 // conectar abre la base del entorno (?entorno= o el que se pida). falta: la rama todavía no tiene base.
@@ -165,11 +182,16 @@ func (s *Servidor) verEsquema(w http.ResponseWriter, r *http.Request, p *proyect
 		Tipo   string `json:"tipo"`
 		PK     bool   `json:"pk"`
 	}
+	type llave struct {
+		Columnas []string `json:"columnas"`
+		Tabla    string   `json:"tabla"`
+	}
 	type objeto struct {
 		Tipo     string    `json:"tipo"`
 		Nombre   string    `json:"nombre"`
 		DDL      string    `json:"ddl"`
 		Columnas []columna `json:"columnas,omitempty"`
+		FKs      []llave   `json:"fks,omitempty"`
 	}
 	objetos := []objeto{}
 	for _, o := range e.Objetos(m.Motor()) {
@@ -177,6 +199,9 @@ func (s *Servidor) verEsquema(w http.ResponseWriter, r *http.Request, p *proyect
 		if t := e.Buscar(o.Nombre); o.Tipo == "tabla" && t != nil {
 			for _, c := range t.Columnas {
 				x.Columnas = append(x.Columnas, columna{c.Nombre, c.Tipo, slices.Contains(t.PK, c.Nombre)})
+			}
+			for _, f := range t.FKs {
+				x.FKs = append(x.FKs, llave{f.Columnas, f.Tabla})
 			}
 		}
 		objetos = append(objetos, x)
@@ -264,11 +289,12 @@ func (s *Servidor) cambios(w http.ResponseWriter, r *http.Request, p *proyecto.P
 	out := struct {
 		Cambios   []string          `json:"cambios"`
 		Renombres []renombre        `json:"renombres"`
+		Clase     string            `json:"clase"`
 		Up        string            `json:"up"`
 		Down      string            `json:"down"`
 		Avisos    []string          `json:"avisos"`
 		Riesgo    []riesgo.Hallazgo `json:"riesgo"`
-	}{[]string{}, []renombre{}, "", "", []string{}, []riesgo.Hallazgo{}}
+	}{[]string{}, []renombre{}, "", "", "", []string{}, []riesgo.Hallazgo{}}
 	base, err := m.LineaBase(ctx)
 	if err != nil {
 		return err
@@ -304,6 +330,7 @@ func (s *Servidor) cambios(w http.ResponseWriter, r *http.Request, p *proyecto.P
 	if err != nil {
 		return err
 	}
+	out.Clase = claseDe(gen.Up)
 	out.Up, out.Down, out.Avisos = gen.Up, gen.Down, append(out.Avisos, gen.Avisos...)
 	out.Riesgo = append(out.Riesgo, riesgo.AnalizarMotor(e.Motor, gen.Up, gen.Down)...)
 	return bien(w, out)

@@ -100,8 +100,8 @@ Tiene dos piezas:
 
 - [x] Objetos repetibles (`sql/`) y datos de prueba (`seeds/`, `marga seed`).
 - [x] `marga sql`: consola interactiva con resaltado en vivo mientras escribes.
-- [x] `marga desktop`: la app en una ventana, con el estado de las bases, editor de SQL con
-      autocompletado y migraciones a partir de tus cambios.
+- [x] `marga desktop`: la app, dibujada como un corte geológico: el estado de las bases, editor de SQL
+      con autocompletado, migraciones a partir de tus cambios, esquema, sandboxes y equipo.
 - [x] `marga ui`: panel en Bubble Tea con temas personalizables, colores de sintaxis y
       búsqueda de migraciones con `/`.
 - [x] `marga` sin argumentos muestra la ayuda (se quitó la consola propia antigua).
@@ -187,7 +187,7 @@ Tiene dos piezas:
 
 ### Editor
 
-- [ ] En `marga desktop`: sandboxes, diagrama del esquema, `push`/`pull` y ventana nativa (Wails).
+- [ ] `marga desktop` en ventana propia también en Linux y macOS, y con acceso directo.
 - [ ] El editor estilo NeoVim dentro de `marga ui` (opcional: ya está el de `marga desktop`).
 
 ### Calidad
