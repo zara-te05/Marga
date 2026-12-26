@@ -93,6 +93,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/repos/{id}/commits/{hash}/revisiones", s.repo("escritura", s.quitarRevision))
 	mux.HandleFunc("POST /api/repos/{id}/fusionar", s.repo("escritura", s.fusionar))
 
+	// --- Objetos repetibles (la carpeta sql/) y sus revisiones
+	mux.HandleFunc("GET /api/repos/{id}/repetibles", s.repo("lectura", s.listarRepetibles))
+	mux.HandleFunc("PUT /api/repos/{id}/repetibles", s.repo("escritura", s.guardarRepetibles))
+	mux.HandleFunc("POST /api/repos/{id}/repetibles/estado", s.repo("lectura", s.estadoRepetibles))
+	mux.HandleFunc("GET /api/repos/{id}/repetibles/{rid}", s.repo("lectura", s.obtenerRepetible))
+	mux.HandleFunc("POST /api/repos/{id}/repetibles/{rid}/revisiones", s.repo("escritura", s.revisarRepetible))
+	mux.HandleFunc("DELETE /api/repos/{id}/repetibles/{rid}/revisiones", s.repo("escritura", s.quitarRevisionRepetible))
+
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "ruta de API no encontrada")
 	})

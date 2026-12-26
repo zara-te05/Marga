@@ -35,6 +35,7 @@ for (const id of REPOS) {
     const h = await g(R + '/commits?branch=' + rama + '&limit=200');
     await g(R + '/esquema?ref=' + rama);
     await g(R + '/entornos?rama=' + rama);
+    for (const r of (await g(R + '/repetibles?rama=' + rama)) || []) await g(R + '/repetibles/' + r.id);
     for (const c of (h && h.commits) || []) {
       if (datos[clave('GET', R + '/commits/' + c.hash)]) continue;
       await g(R + '/commits/' + c.hash);

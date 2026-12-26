@@ -79,7 +79,9 @@ Es el diagrama ER original traducido a PostgreSQL (`internal/datos/database/migr
 **Tablas agregadas después del diagrama:** `token_api` (tokens personales de la CLI),
 `entorno_bd` (cada base reportada por la CLI: esquema real en JSON, drift y, en las bases personales, `rama_git`),
 `migracion_aplicada` (qué migraciones tiene cada entorno, enlazadas a su commit por hash o checksum),
-`aprobacion` (revisiones de cada commit), `restablecimiento` (enlaces para cambiar la contraseña)
+`aprobacion` (revisiones de cada commit),
+`repetible` (cada versión de cada archivo de `sql/`, identificada por su checksum), `repetible_rama` (qué versión
+tiene cada rama) y `revision_repetible` (sus revisiones), `restablecimiento` (enlaces para cambiar la contraseña)
 y `commit.checksum` (sha256 del SQL: la identidad de una migración entre ramas, el mismo cálculo
 que hace la CLI en `internal/modelos/checksum`).
 
@@ -117,6 +119,11 @@ Donde la API recibe un commit (`{ref}`) acepta hash, prefijo de hash o nombre de
 | GET | `/api/repos/{id}/commits/{ref}/diff` | lectura | cambios contra su padre |
 | POST | `/api/repos/{id}/commits/{ref}/revert` | escritura | crea un commit inverso `{branch}` |
 | POST / DELETE | `/api/repos/{id}/commits/{ref}/revisiones` | escritura | `{estado: aprobado\|cambios, comentario}`; nadie aprueba lo suyo (403) |
+| GET | `/api/repos/{id}/repetibles?rama=main` | lectura | objetos repetibles (`sql/`) de una rama, con aprobaciones y riesgo |
+| PUT | `/api/repos/{id}/repetibles` | escritura | lo usa `marga push`: `{rama, archivos: [{archivo, sql}]}` deja la rama con exactamente esos archivos |
+| POST | `/api/repos/{id}/repetibles/estado` | lectura | lo usa `marga up`: `{checksums}` → si cada versión está aprobada, en cualquier rama |
+| GET | `/api/repos/{id}/repetibles/{rid}` | lectura | una versión: SQL, riesgo, revisiones y diff contra la última aprobada |
+| POST / DELETE | `/api/repos/{id}/repetibles/{rid}/revisiones` | escritura | igual que las de un commit |
 | GET | `/api/repos/{id}/diff?from=main&to=feature/x` | lectura | ramas o hashes; se cachea en `cache_diff` |
 | GET | `/api/repos/{id}/buscar?q=wallets` | lectura | texto completo o prefijo de hash |
 | GET | `/api/repos/{id}/esquema?ref=main` | lectura | tablas y DDL en una rama o commit |

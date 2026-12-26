@@ -390,8 +390,10 @@ migraciones y después los repetibles nuevos o cambiados, cada uno en su transac
 - Se aplican en orden alfabético de ruta: si uno depende de otro, numéralos (`01_funciones/…`, `02_vistas/…`).
 - `marga status` muestra cuáles están al día, cuáles cambiaron y cuáles son nuevos; `up --dry-run` muestra su SQL.
 - Si borras el archivo, el objeto **sigue en la base**: Marga avisa y deja de seguirlo. Quítalo con una migración (`DROP VIEW …`).
-- En entornos que requieren aprobación, los repetibles no se aplican (la web todavía no los revisa).
-- Viajan con git, no con `marga push`.
+- Viajan con git, y `marga push` envía además su contenido al servidor: la pestaña **Repetibles** de la web
+  muestra los de cada rama, qué cambió desde la última versión aprobada y su análisis de riesgo.
+- En entornos que requieren aprobación, `marga up` solo los aplica si otra persona aprobó **esa versión** del
+  archivo. Si lo editas después, hay que aprobarlo de nuevo; una versión ya aprobada vale en cualquier rama.
 
 ### Datos de prueba (`seeds/`)
 
@@ -595,8 +597,9 @@ actualiza `marga_history` sin volver a ejecutarla (`status` la muestra como `↻
 ## Revisiones (entornos protegidos)
 
 En la web, un admin puede marcar un entorno (p. ej. `prod`) como **Requiere aprobación**.
-Entonces `marga up` en ese entorno solo aplica migraciones que están en el servidor y que
-**otra persona** aprobó en *Commits → Revisiones* (nadie puede aprobar las suyas).
+Entonces `marga up` en ese entorno solo aplica lo que está en el servidor y que **otra persona**
+aprobó: las migraciones en *Commits → Revisiones* y los objetos de `sql/` en *Repetibles* (nadie
+puede aprobar lo suyo). Si falta algo por aprobar, no se aplica nada y `marga up` dice qué es.
 
 ## En CI (GitHub Actions, GitLab…)
 

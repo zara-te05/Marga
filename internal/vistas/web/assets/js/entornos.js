@@ -140,8 +140,8 @@
         <div>
           <div class="text-sm text-white font-medium flex items-center gap-1.5"><span class="material-symbols-outlined text-[17px]">verified_user</span>Requiere aprobación</div>
           <p class="text-xs text-neutral-500 mt-1">${d.requiere_aprobacion
-            ? '<span class="font-mono text-neutral-300">marga up</span> solo aplicará migraciones que otra persona aprobó en Commits → Revisiones.'
-            : 'Cualquiera con permiso de escritura puede aplicar migraciones aquí.'}</p>
+            ? '<span class="font-mono text-neutral-300">marga up</span> solo aplicará lo que otra persona aprobó: las migraciones en Commits y los objetos de sql/ en Repetibles.'
+            : 'Cualquiera con permiso de escritura puede aplicar cambios aquí.'}</p>
         </div>
         ${esAdmin ? `<button type="button" id="e-proteger" role="switch" aria-checked="${d.requiere_aprobacion}"
             class="relative w-11 h-6 rounded-full shrink-0 transition-colors ${d.requiere_aprobacion ? 'bg-neutral-100' : 'bg-marga-border'}">

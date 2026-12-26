@@ -109,6 +109,8 @@ Tiene dos piezas:
 - [x] API REST, cuentas, sesiones, equipos, colaboradores, auditoría, límite de intentos,
       restablecimiento de contraseña por correo.
 - [x] Web embebida en el binario (Tailwind compilado): proyectos, commits, diffs, revisiones.
+- [x] Objetos repetibles en la web: se revisan por versión y `marga up` exige su aprobación en
+      entornos protegidos.
 - [x] Despliegue con Docker Compose, HTTPS (Caddy) y respaldos diarios (`deploy/`).
 
 ### Arquitectura y pruebas
