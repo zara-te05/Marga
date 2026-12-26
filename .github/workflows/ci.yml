@@ -71,6 +71,21 @@ jobs:
       - name: Pruebas de punta a punta (tests/e2e)
         run: go test -race -count=1 ./tests/e2e/...
 
+  unitarias:
+    name: Pruebas unitarias en ${{ matrix.so }}
+    runs-on: ${{ matrix.so }}
+    strategy:
+      fail-fast: false
+      matrix:
+        so: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Pruebas unitarias (tests/unit)
+        run: go test -count=1 ./tests/unit/...
+
   compilar:
     name: Compilar ${{ matrix.goos }}
     runs-on: ubuntu-latest

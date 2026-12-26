@@ -347,6 +347,21 @@ func TestRestablecerYCambiarPassword(t *testing.T) {
 		t.Fatal("recuperar debe responder igual exista o no el email")
 	}
 
+	// recuperar crea su enlace en segundo plano, y solo vale el último: sin esperarlo, a
+	// veces llegaba después del de abajo y lo invalidaba.
+	for i := 0; ; i++ {
+		var n int
+		if err := st.DB.QueryRow(`SELECT count(*) FROM restablecimiento`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			break
+		}
+		if i > 200 {
+			t.Fatal("recuperar no creó el enlace")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	u, err := st.UsuarioPorEmail(context.Background(), "ana@ejemplo.com")
 	if err != nil {
 		t.Fatal(err)
