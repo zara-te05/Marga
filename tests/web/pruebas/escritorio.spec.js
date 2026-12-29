@@ -76,17 +76,23 @@ test('del editor a una migración aplicada en prod', async ({ page, app }) => {
   await page.getByLabel('Guardar en la base').check();
   await page.getByRole('button', { name: 'Ejecutar' }).click();
   await expect(resultado(page)).toContainText('Guardado en dev');
-  await expect(enBase(page, 'dev')).toHaveAttribute('title', '2 cambios sin migración');
+  await expect(enBase(page, 'dev')).toHaveAttribute('title', '2 cambios a mano');
 
   // El renombre cambia el SQL que se va a escribir.
   await page.getByRole('button', { name: 'Cambios', exact: true }).click();
   const previa = page.locator('.previa');
   await expect(previa).toContainText('DROP COLUMN email');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hiciste 2 cambios en dev');
+  await expect(page.locator('.frases')).toContainText('Agregaste la columna correo en clientes');
   await page.getByLabel('columna clientes.email → correo').check();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Renombraste la columna email a correo en clientes');
+  await expect(page.getByLabel('¿Qué cambiaste?'), 'el nombre se sugiere').toHaveValue('renombrar email a correo en clientes');
   await expect(previa).toContainText('RENAME COLUMN email TO correo');
   await expect(previa).not.toContainText('DROP COLUMN');
   await page.getByLabel('¿Qué cambiaste?').fill('renombrar email a correo');
-  await page.getByRole('button', { name: 'Crear migración' }).click();
+  await page.getByRole('button', { name: 'Volver a comparar' }).click();
+  await expect(page.getByLabel('¿Qué cambiaste?'), 'lo escrito se respeta').toHaveValue('renombrar email a correo');
+  await page.getByRole('button', { name: 'Crear la migración 2' }).click();
   await expect(page.getByRole('tab', { name: '0002_renombrar_email_a_correo.up.sql' })).toBeVisible();
   await expect(page.locator('.nota')).toContainText('ya está aplicada en dev');
   expect(await app.leer('migrations/0002_renombrar_email_a_correo.up.sql')).toContain('RENAME COLUMN email TO correo');
@@ -213,25 +219,78 @@ test('crear un proyecto y conectar una base que ya tenía tablas', async ({ page
   await expect(otra.locator('body')).toContainText('esta ventana ya no es válida');
 });
 
-test('el corte: qué tiene cada base y qué le falta', async ({ page, app }) => {
+const cuadros = (page, n, clase) => page.locator(`[data-hilera="${n}"] td > .cuadro${clase}`);
+
+test('el mosaico: qué tiene cada base y qué le falta', async ({ page, app }) => {
   await app.conProyecto();
   await app.escribir('migrations/0002_indice.up.sql', 'CREATE INDEX i ON clientes (email);\n');
   await app.escribir('migrations/0002_indice.down.sql', 'DROP INDEX i;\n');
   await page.reload();
   await expect(enBase(page, 'dev')).toHaveAttribute('title', '1 cambio por aplicar');
   await expect(enBase(page, 'prod')).toHaveAttribute('title', '2 cambios por aplicar');
-  await expect(page.locator('.perforacion').nth(0).locator('.fantasma'), 'lo que falta, punteado').toHaveCount(1);
-  await expect(page.locator('.perforacion').nth(1).locator('.fantasma')).toHaveCount(2);
+  await expect(enBase(page, 'prod')).toContainText('Le faltan 2');
+  await expect(cuadros(page, 'dev', '.llena')).toHaveText(['1, aplicada']);
+  await expect(cuadros(page, 'dev', ':not(.llena)')).toHaveText(['2, pendiente']);
+  await expect(cuadros(page, 'prod', ':not(.llena)')).toHaveCount(2);
 
   await page.getByRole('button', { name: '0002 Indice' }).click();
   const ficha = page.locator('.ficha');
-  await expect(ficha).toContainText('Índices');
+  await expect(ficha).toContainText('Crea o quita índices');
   await expect(ficha).toContainText('CREATE INDEX i ON clientes');
   await expect(ficha.getByRole('listitem').filter({ hasText: 'prod' })).toContainText('pendiente');
   await page.getByRole('button', { name: 'Volver a la base' }).click();
   await page.getByRole('button', { name: 'Aplicar 1' }).click();
   await expect(estado(page)).toContainText('Al día');
-  await expect(page.locator('.perforacion').nth(0).locator('.fantasma')).toHaveCount(0);
+  await expect(cuadros(page, 'dev', '.llena')).toHaveCount(2);
+
+  // Un cambio a mano: el cuadro inclinado y qué fue, en palabras.
+  await app.sql(app.dev, 'ALTER TABLE clientes ADD COLUMN telefono text').catch(() => {});
+  await page.getByRole('button', { name: 'Actualizar' }).click();
+  await expect(cuadros(page, 'dev', '.inclinada')).toHaveText('1');
+  await expect(estado(page)).toContainText('Agregaste la columna telefono en clientes');
+
+  // El botón de la hilera es para esa base, y en prod pregunta.
+  await page.locator('[data-hilera="prod"]').getByRole('button', { name: 'Aplicar 2' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Aplicar en prod');
+});
+
+test('el mosaico: con muchas migraciones, las que ya tienen todas se juntan', async ({ page, app }) => {
+  await app.conProyecto();
+  for (let i = 2; i <= 30; i++) {
+    const n = String(i).padStart(4, '0');
+    await app.escribir(`migrations/${n}_paso_${i}.up.sql`, `CREATE TABLE t${i} (id int);\n`);
+    await app.escribir(`migrations/${n}_paso_${i}.down.sql`, `DROP TABLE t${i};\n`);
+    if (i === 28) await app.marga('up', '--env', 'prod', '--si');
+  }
+  await app.marga('up', '--env', 'dev');
+  await page.reload();
+  await expect(cuadros(page, 'prod', ':not(.llena)')).toHaveCount(2);
+  const juntas = page.getByRole('button', { name: /^Las \d+ que ya tienen todas$/ });
+  await expect(juntas).toBeVisible();
+  expect(await cuadros(page, 'prod', '').count()).toBeLessThan(12);
+  await juntas.click();
+  await expect(cuadros(page, 'prod', '')).toHaveCount(30);
+  await page.getByRole('button', { name: 'Juntar las que tienen todas' }).click();
+  await expect(juntas).toBeVisible();
+});
+
+test('modo claro y oscuro, y el color de cada base', async ({ page, app }) => {
+  await app.conProyecto();
+  const color = (n) => page.locator(`[data-hilera="${n}"]`).getAttribute('data-color');
+  await expect(page.locator('[data-hilera]')).toHaveCount(2);
+  expect([await color('dev'), await color('prod')]).toEqual(['rosa', 'amarillo']);
+  await page.getByRole('button', { name: 'Cambiar su color' }).click();
+  await page.getByRole('radio', { name: 'Amarillo' }).check();
+  await page.getByRole('button', { name: 'Usar este' }).click();
+  expect([await color('dev'), await color('prod')], 'dos bases no comparten color').toEqual(['amarillo', 'rosa']);
+
+  const fondo = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(await fondo()).toBe('rgb(23, 24, 26)');
+  await page.getByRole('button', { name: 'Cambiar a modo claro' }).click();
+  expect(await fondo()).toBe('rgb(255, 255, 255)');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Cambiar a modo oscuro' })).toBeVisible();
+  await expect(page.locator('[data-hilera="dev"]')).toHaveAttribute('data-color', 'amarillo');
 });
 
 test('esquema: el diagrama y lo que depende de cada tabla', async ({ page, app }) => {
@@ -239,10 +298,12 @@ test('esquema: el diagrama y lo que depende de cada tabla', async ({ page, app }
   await app.sql(app.dev, 'CREATE TABLE pedidos (id int PRIMARY KEY, cliente_id int REFERENCES clientes (id))').catch(() => {});
   await page.getByRole('button', { name: 'Esquema', exact: true }).click();
   await expect(page.locator('.tabla')).toHaveCount(2);
-  await expect(page.locator('.plano svg path')).toHaveCount(1);
+  await expect(page.locator('.plano svg path:not(.punta)')).toHaveCount(1);
   await page.locator('.tabla[data-tabla="pedidos"]').click();
-  const ficha = page.locator('.ficha');
-  await expect(ficha).toContainText('REFERENCES clientes');
+  const ficha = page.locator('.ficha-tabla');
+  await page.getByRole('button', { name: 'Ver su SQL' }).click();
+  await expect(page.getByRole('dialog')).toContainText('REFERENCES clientes');
+  await page.getByRole('button', { name: 'Cancelar' }).click();
   await ficha.getByRole('listitem').getByRole('button', { name: 'clientes' }).click();
   await expect(ficha.getByRole('heading', { level: 1 })).toHaveText('clientes');
   await expect(ficha.getByRole('listitem')).toHaveText('pedidos');
@@ -256,8 +317,8 @@ test('sandbox: crear, trabajar en él, probar y aceptar', async ({ page, app }) 
   const seccion = (n) => page.getByRole('navigation').getByRole('button', { name: n, exact: true }).click();
   await seccion('Sandbox');
   await page.getByRole('button', { name: 'Crear sandbox' }).click();
-  await expect(page.getByRole('heading', { name: '0 migraciones nuevas' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Aceptar', exact: true })).toBeDisabled();
+  await expect(page.getByRole('heading', { name: 'Todavía no tiene nada nuevo' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Aceptar en dev' })).toBeDisabled();
   await page.getByRole('button', { name: 'Trabajar en él' }).click();
   await expect(page.locator('.barra')).toContainText('en sandbox');
   await page.getByLabel('Guardar en la base').check();
@@ -267,16 +328,18 @@ test('sandbox: crear, trabajar en él, probar y aceptar', async ({ page, app }) 
   await seccion('Sandbox');
   await page.getByRole('button', { name: 'Crear migración' }).click();
   await page.getByLabel('¿Qué cambiaste?').fill('agregar rfc');
-  await page.getByRole('button', { name: 'Crear migración' }).click();
+  await page.getByRole('button', { name: 'Crear la migración 2' }).click();
   await expect(page.getByRole('tab', { name: '0002_agregar_rfc.up.sql' })).toBeVisible();
   const columnas = "SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_name = 'clientes'";
   expect(await app.sql(app.dev, columnas), 'dev no cambia hasta aceptar').toBe('id,nombre,email');
 
   await seccion('Sandbox');
-  await expect(page.getByRole('heading', { name: '1 migración nueva' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tiene 1 migración nueva: Agregar rfc' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'sandbox: 2 de 2 migraciones' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'dev: 1 de 2 migraciones' })).toBeVisible();
   await page.getByRole('button', { name: 'Probar', exact: true }).click();
   await expect(page.locator('.salida .marca')).toHaveClass(/bien/);
-  await page.getByRole('button', { name: 'Aceptar', exact: true }).click();
+  await page.getByRole('button', { name: 'Aceptar en dev' }).click();
   await expect(page.getByRole('heading', { name: 'No hay un sandbox' })).toBeVisible();
   expect(await app.sql(app.dev, columnas)).toBe('id,nombre,email,rfc');
   await expect(enBase(page, 'sandbox')).toHaveCount(0);
@@ -302,6 +365,7 @@ test('equipo: entrar, vincular, enviar y bajar', async ({ page, app, persona, ba
   await page.getByLabel('Contraseña').fill(CLAVE);
   await page.getByRole('button', { name: 'Entrar' }).click();
   await page.getByRole('button', { name: /Tienda en línea/ }).click();
+  await expect(page.getByRole('heading', { name: 'Tienes 1 migración sin enviar' })).toBeVisible();
   await page.getByRole('button', { name: 'Enviar 1' }).click();
   await expect(page.getByRole('heading', { name: 'Todo está compartido' })).toBeVisible();
   expect((await ana.api('GET', `${p.ruta}/commits?branch=main`)).commits.map(c => c.mensaje)).toEqual(['0001_crear_clientes']);
@@ -309,6 +373,9 @@ test('equipo: entrar, vincular, enviar y bajar', async ({ page, app, persona, ba
   await p.commit('0002_crear_facturas', { up: 'CREATE TABLE facturas (id int);\n', down: 'DROP TABLE facturas;\n', tabla: 'facturas' });
   await page.getByRole('button', { name: 'Bases', exact: true }).click();
   await page.getByRole('button', { name: 'Equipo', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Te falta 1 migración del equipo' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Servidor: 2 de 2 migraciones' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Tú: 1 de 2 migraciones' })).toBeVisible();
   await page.getByRole('button', { name: 'Bajar 1' }).click();
   await expect(page.getByRole('heading', { name: 'Todo está compartido' })).toBeVisible();
   expect(await app.leer('migrations/0002_crear_facturas.up.sql')).toContain('CREATE TABLE facturas');

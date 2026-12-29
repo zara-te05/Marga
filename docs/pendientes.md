@@ -52,7 +52,8 @@ Crear, trabajar, decidir y destruir siempre. Lo que se sube es la migración, no
 ## App de escritorio
 
 - [x] `marga desktop`: bases, editor de SQL y cambios, en una ventana del navegador en modo app.
-- [x] El corte: cada migración, una capa; cada base, una perforación.
+- [x] El mosaico: cada base, una hilera de color; cada migración, un cuadro. Modo oscuro y claro.
+- [x] Los cambios dichos en palabras y un nombre sugerido para la migración.
 - [x] Sandboxes, diagrama del esquema, `push`, `pull` y sesión del servidor.
 - [x] Ventana propia en Windows (WebView2, sin compilador de C).
 - [ ] Ventana propia en Linux y macOS (necesita un compilador de C; la de macOS, además, una Mac).

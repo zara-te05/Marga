@@ -7,7 +7,7 @@ import (
 	"github.com/zara-te05/Marga/internal/datos/proyecto"
 )
 
-// Las clases de migración: la app dibuja cada una como una roca distinta.
+// Las clases de migración: la app dice con ellas qué hace cada una.
 var clases = []struct {
 	nombre string
 	re     *regexp.Regexp

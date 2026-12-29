@@ -100,7 +100,7 @@ Tiene dos piezas:
 
 - [x] Objetos repetibles (`sql/`) y datos de prueba (`seeds/`, `marga seed`).
 - [x] `marga sql`: consola interactiva con resaltado en vivo mientras escribes.
-- [x] `marga desktop`: la app, dibujada como un corte geológico: el estado de las bases, editor de SQL
+- [x] `marga desktop`: la app, un mosaico con un color por base: el estado de las bases, editor de SQL
       con autocompletado, migraciones a partir de tus cambios, esquema, sandboxes y equipo.
 - [x] `marga ui`: panel en Bubble Tea con temas personalizables, colores de sintaxis y
       búsqueda de migraciones con `/`.

@@ -53,7 +53,7 @@ SOFTWARE.
 MIT
   printf '\n%s\nCodeMirror, Lezer, style-mod, crelt y w3c-keyname (editor de marga desktop) · https://codemirror.net\n%s\n\n' "$separador" "$separador"
   cat scripts/licencias/codemirror.txt
-  printf '\n%s\nBesley, Archivo y Commit Mono (tipografías de marga desktop) · https://fontsource.org\n%s\n\n' "$separador" "$separador"
+  printf '\n%s\nJost y JetBrains Mono (tipografías de marga desktop) · https://fontsource.org\n%s\n\n' "$separador" "$separador"
   cat scripts/licencias/letras.txt
   printf '\n%s\nMicrosoft WebView2Loader (ventana de marga desktop en Windows) · https://aka.ms/webview2\n%s\n\n' "$separador" "$separador"
   tr -d '\r' < "$(go list -m -f '{{.Dir}}' github.com/jchv/go-webview2)/webviewloader/sdk/LICENSE.txt"

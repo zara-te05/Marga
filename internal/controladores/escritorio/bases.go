@@ -51,14 +51,13 @@ func (s *Servidor) verProyecto(w http.ResponseWriter, _ *http.Request, p *proyec
 	if err != nil {
 		return err
 	}
-	type capa struct {
-		ID     string `json:"id"`
-		Clase  string `json:"clase"`
-		Lineas int    `json:"lineas"`
+	type migracion struct {
+		ID    string `json:"id"`
+		Clase string `json:"clase"`
 	}
-	capas := []capa{}
+	migraciones := []migracion{}
 	for _, l := range locales {
-		capas = append(capas, capa{l.ID(), claseDe(l.Up), strings.Count(strings.TrimSpace(l.Up), "\n") + 1})
+		migraciones = append(migraciones, migracion{l.ID(), claseDe(l.Up)})
 	}
 	sandbox, err := verSandbox(p)
 	if err != nil {
@@ -70,7 +69,7 @@ func (s *Servidor) verProyecto(w http.ResponseWriter, _ *http.Request, p *proyec
 	}
 	return bien(w, map[string]any{"nombre": nombreDe(p), "ruta": p.Raiz, "motor": p.Config.Motor,
 		"servidor": p.Config.Servidor, "vinculado": p.Config.Servidor != "" && p.Config.RepoID != 0,
-		"entornos": entornos, "archivos": archivos, "migraciones": capas, "sandbox": sandbox})
+		"entornos": entornos, "archivos": archivos, "migraciones": migraciones, "sandbox": sandbox})
 }
 
 // conectar abre la base del entorno (?entorno= o el que se pida). falta: la rama todavía no tiene base.

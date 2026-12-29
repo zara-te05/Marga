@@ -32,20 +32,26 @@ nueva, con el comando para actualizar (`winget upgrade`, `scoop update`, `brew u
 `marga desktop` abre Marga en una ventana. No necesita servidor ni internet. Desde cualquier carpeta sirve:
 si no hay un proyecto ahí, eliges uno o lo creas en la ventana.
 
-- **Bases:** el proyecto dibujado como un corte del terreno. Cada migración es una capa (la más vieja, abajo) y
-  cada base, una perforación. Donde a una base le falta una migración, la capa se acaba antes de llegar y el
-  terreno baja; lo que falta se ve punteado encima. Una línea roja, como una falla, marca una base que
-  alguien cambió sin migración. El color y la trama dicen qué hace cada una. Al elegir una base salen sus
-  botones: aplicar, revertir, probar todas o adoptar una que ya tenía tablas.
+- **Bases:** un mosaico. Cada base es una hilera con su propio color y cada migración, un cuadro: lleno si está
+  aplicada, vacío si le falta. Un cuadro inclinado dice cuántos cambios se hicieron a mano, sin migración, y uno
+  con marco, que el archivo cambió después de aplicarse. Si son muchas, las que ya tienen todas las bases se
+  juntan en un bloque, que se abre con un clic. Abajo está la base elegida: qué le pasa y sus botones (aplicar,
+  revertir, probar todas o adoptar una que ya tenía tablas).
 - **Editor:** los archivos de `migrations/`, `sql/` y `seeds/`, las tablas de tu base y una pestaña *Consulta*
   para probar SQL. Autocompleta tus tablas y columnas. Ctrl+Enter ejecuta lo seleccionado (o todo) y Ctrl+S
   guarda. Lo que no guardes se recupera al volver a abrir.
-- **Cambios:** lo que cambiaste en tu base, el UP y el DOWN que saldrían, los renombres que Marga sospecha y
-  un botón para crear la migración (`marga commit`).
+- **Cambios:** lo que cambiaste en tu base dicho en palabras («Agregaste la columna telefono en clientes»), el SQL
+  para aplicarlo y deshacerlo, los renombres que Marga sospecha y un botón para crear la migración
+  (`marga commit`). El nombre viene sugerido; puedes cambiarlo.
 - **Esquema:** el diagrama de las tablas; las que sostienen a otras quedan abajo. Al elegir una se ve su SQL y qué
   depende de ella.
-- **Sandbox:** crear una base desechable, trabajar en ella, probarla y aceptarla o descartarla.
+- **Sandbox:** crear una base desechable, trabajar en ella, probarla y aceptarla o descartarla. Se ve junto a la
+  base de la que salió.
 - **Equipo:** entrar a tu servidor, vincular el proyecto, enviar (`push`) y bajar (`pull`).
+
+El color de la base elegida la acompaña en toda la app, para no confundir dónde estás: `dev` es rosa, `staging`
+naranja, `sandbox` morado y producción amarilla. Se cambia en *Cambiar su color* y se guarda en tu computadora.
+El botón de arriba a la derecha pasa de modo oscuro a claro.
 
 Lo que conviene saber:
 

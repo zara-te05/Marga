@@ -2024,12 +2024,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-Besley, Archivo y Commit Mono (tipografías de marga desktop) · https://fontsource.org
+Jost y JetBrains Mono (tipografías de marga desktop) · https://fontsource.org
 ==============================================================================
 
-Copyright 2020 The Besley Project Authors (https://github.com/indestructible-type/Besley)
-Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
-Copyright (c) 2023 Eigil Nikolajsen (eigi0088@gmail.com)
+Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type)
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
