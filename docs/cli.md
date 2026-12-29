@@ -32,12 +32,26 @@ nueva, con el comando para actualizar (`winget upgrade`, `scoop update`, `brew u
 `marga desktop` abre Marga en una ventana. No necesita servidor ni internet. Desde cualquier carpeta sirve:
 si no hay un proyecto ahí, eliges uno o lo creas en la ventana.
 
-- **Bases:** el estado de cada entorno, qué falta aplicar, su drift y botones para aplicar, revertir, probar
-  todas las migraciones en una base desechable o adoptar una base que ya tenía tablas.
+- **Bases:** un mosaico. Cada base es una hilera con su propio color y cada migración, un cuadro: lleno si está
+  aplicada, vacío si le falta. Un cuadro inclinado dice cuántos cambios se hicieron a mano, sin migración, y uno
+  con marco, que el archivo cambió después de aplicarse. Si son muchas, las que ya tienen todas las bases se
+  juntan en un bloque, que se abre con un clic. Abajo está la base elegida: qué le pasa y sus botones (aplicar,
+  revertir, probar todas o adoptar una que ya tenía tablas).
 - **Editor:** los archivos de `migrations/`, `sql/` y `seeds/`, las tablas de tu base y una pestaña *Consulta*
-  para probar SQL. Autocompleta tus tablas y columnas. Ctrl+Enter ejecuta lo seleccionado (o todo) y Ctrl+S guarda.
-- **Cambios:** lo que cambiaste en tu base, el UP y el DOWN que saldrían, los renombres que Marga sospecha y
-  un botón para crear la migración (`marga commit`).
+  para probar SQL. Autocompleta tus tablas y columnas. Ctrl+Enter ejecuta lo seleccionado (o todo) y Ctrl+S
+  guarda. Lo que no guardes se recupera al volver a abrir.
+- **Cambios:** lo que cambiaste en tu base dicho en palabras («Agregaste la columna telefono en clientes»), el SQL
+  para aplicarlo y deshacerlo, los renombres que Marga sospecha y un botón para crear la migración
+  (`marga commit`). El nombre viene sugerido; puedes cambiarlo.
+- **Esquema:** el diagrama de las tablas; las que sostienen a otras quedan abajo. Al elegir una se ve su SQL y qué
+  depende de ella.
+- **Sandbox:** crear una base desechable, trabajar en ella, probarla y aceptarla o descartarla. Se ve junto a la
+  base de la que salió.
+- **Equipo:** entrar a tu servidor, vincular el proyecto, enviar (`push`) y bajar (`pull`).
+
+El color de la base elegida la acompaña en toda la app, para no confundir dónde estás: `dev` es rosa, `staging`
+naranja, `sandbox` morado y producción amarilla. Se cambia en *Cambiar su color* y se guarda en tu computadora.
+El botón de arriba a la derecha pasa de modo oscuro a claro.
 
 Lo que conviene saber:
 
@@ -47,9 +61,11 @@ Lo que conviene saber:
 - Los botones corren el comando real de la CLI y enseñan su salida: da igual si usas la app o la terminal.
 - Si otro programa o git cambió un archivo que tienes abierto, la app avisa antes de pisarlo.
 - La app corre en `127.0.0.1` y solo la usa la ventana que se abre: su dirección lleva una clave que cambia
-  cada vez. No la compartas. Se cierra con Ctrl+C en la terminal.
+  cada vez. No la compartas.
 
-Usa Edge, Chrome, Brave o Chromium en modo app; si no hay ninguno, tu navegador de siempre. Con
+En Windows es una ventana propia (usa WebView2, que viene con Windows 11 y con Edge) y la app termina al
+cerrarla. En Linux y macOS, o si falta WebView2, usa Edge, Chrome, Brave o Chromium en modo app, o tu navegador
+de siempre, y se cierra con Ctrl+C en la terminal. Con
 `--navegador` se abre en una pestaña y con `--sin-abrir` solo muestra la dirección.
 
 ## `marga ui`: el panel

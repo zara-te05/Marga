@@ -39,6 +39,7 @@ func abrir(t *testing.T, entornos map[string]proyecto.Entorno) *app {
 		Resolver: func(_ *proyecto.Proyecto, _ string, e proyecto.Entorno) (proyecto.Entorno, string, error) {
 			return e, "", nil
 		},
+		Rama:         func(*proyecto.Proyecto) string { return "main" },
 		EsPersonal:   func(_ string, e proyecto.Entorno) bool { return !e.Compartido },
 		EsProduccion: func(n string) bool { return n == "prod" },
 		Sugerir:      func(error) string { return "" }})

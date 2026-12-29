@@ -5,6 +5,9 @@
  * siempre como texto, nunca como HTML.
  */
 import { crearEditor, mostrarSQL } from './editor.js';
+import { crearMosaico, crearTira, crearComparacion, pintarPortada, repartirColores, numero, COLORES } from './mosaico.js';
+import { crearEsquema } from './esquema.js';
+import { enFrase, conRenombres, sugerirNombre, HACE } from './frases.js';
 
 // ---------------------------------------------------------------- utilidades
 
@@ -27,21 +30,6 @@ function h(sel, attrs, ...hijos) {
   return el;
 }
 
-const ICONOS = {
-  bases: 'M2.5 4c0-1.1 2.5-2 5.5-2s5.5.9 5.5 2-2.5 2-5.5 2-5.5-.9-5.5-2zm0 0v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4m-11 4c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2',
-  editor: 'M5.5 4 1.5 8l4 4m5-8 4 4-4 4',
-  cambios: 'M8 2v7M4.5 5.5h7M4.5 13h7',
-};
-function icono(n) {
-  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('aria-hidden', 'true');
-  p.setAttribute('d', ICONOS[n]); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'currentColor');
-  p.setAttribute('stroke-width', '1.4'); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
-  s.append(p);
-  return s;
-}
-
 const MOTORES = { postgresql: 'PostgreSQL', mysql: 'MySQL', sqlserver: 'SQL Server' };
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const hora = (d) => new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -50,7 +38,7 @@ const nombreArchivo = (ruta) => ruta.split('/').pop();
 function avisar(texto, mal) {
   const el = h('div', { clase: mal ? 'mal' : '' }, texto);
   $('#avisos').append(el);
-  setTimeout(() => el.remove(), mal ? 7000 : 3500);
+  setTimeout(() => el.remove(), mal ? 8000 : 3500);
 }
 const fallo = (e) => { if (e.name !== 'AbortError') avisar(e.prueba ? `${e.message}. Prueba: ${e.prueba}` : e.message, true); };
 
@@ -99,9 +87,25 @@ let P = null;              // proyecto abierto
 let version = '';
 let base = null;           // nombre del entorno elegido
 let vista = 'bases';
+let capa = null;           // migración elegida en el mosaico
 const estados = new Map(); // entorno -> { cargando } | { error } | datos de /api/entorno
 
 const entorno = () => P.entornos.find(e => e.nombre === base);
+const colores = () => repartirColores(P.entornos, recordado('colores') || {});
+const colorDe = (nombre) => colores().get(nombre) || 'gris';
+
+// ---------------------------------------------------------------- modo claro y oscuro
+
+const tema = () => document.documentElement.dataset.tema;
+function ponerTema(t) {
+  document.documentElement.dataset.tema = t;
+  document.querySelectorAll('.tema').forEach(b => { const otro = t === 'claro' ? 'oscuro' : 'claro'; b.title = b.ariaLabel = `Cambiar a modo ${otro}`; });
+}
+try { ponerTema(localStorage.getItem('tema') === 'claro' ? 'claro' : 'oscuro'); } catch { ponerTema('oscuro'); }
+const botonTema = () => {
+  const otro = tema() === 'claro' ? 'oscuro' : 'claro';
+  return h('button.tema', { title: `Cambiar a modo ${otro}`, 'aria-label': `Cambiar a modo ${otro}`, onclick: () => { ponerTema(tema() === 'claro' ? 'oscuro' : 'claro'); try { localStorage.setItem('tema', tema()); } catch { /* vale para esta ventana */ } } }, h('span'));
+};
 
 // ---------------------------------------------------------------- diálogos
 
@@ -134,7 +138,7 @@ function confirmarEn(e, titulo, explicacion) {
     const campo = h('input', { type: 'text', autocomplete: 'off', spellcheck: false });
     dialogo({
       titulo, aceptar: 'Sí, hacerlo', peligro: true,
-      cuerpo: [h('p.medio', explicacion), h('label.campo', h('span', 'Escribe ', h('b', e.nombre), ' para confirmar'), campo)],
+      cuerpo: [h('p', explicacion), h('label.campo', h('span', 'Escribe ', h('b', e.nombre), ' para confirmar'), campo)],
       alAceptar() {
         if (campo.value.trim() !== e.nombre) throw new Error(`Escribe ${e.nombre} tal cual`);
         ok = e.nombre;
@@ -152,11 +156,11 @@ async function correr(titulo, datos) {
   if (corriendo) { avisar('Espera a que termine el comando anterior', true); return false; }
   corriendo = true;
   document.querySelectorAll('[data-corre]').forEach(b => { b.disabled = true; });
-  const pre = h('pre'), punto = h('span.punto.aviso.cargando'), estado = h('span.tenue', 'corriendo…');
+  const pre = h('pre'), punto = h('span.marca.cargando'), estado = h('span.tenue', 'corriendo…');
   const panel = h('section.salida', { 'aria-label': 'Salida' },
     h('header', punto, h('b', titulo), estado, h('span.crece'), h('button.boton', { onclick: () => panel.remove() }, 'Cerrar')), pre);
   $('.salida')?.remove();
-  $('.principal-area').append(panel);
+  $('.marco').append(panel);
   let codigo = 1;
   try {
     const r = await llamar('POST', 'comando', { proyecto: P.ruta, datos });
@@ -177,7 +181,7 @@ async function correr(titulo, datos) {
   }
   corriendo = false;
   document.querySelectorAll('[data-corre]').forEach(b => { b.disabled = false; });
-  punto.className = 'punto ' + (codigo === 0 ? 'bien' : 'mal');
+  punto.className = 'marca ' + (codigo === 0 ? 'bien' : 'mal');
   estado.textContent = codigo === 0 ? 'listo' : 'no se pudo';
   return codigo === 0;
 }
@@ -189,7 +193,7 @@ async function accion(titulo, accionar, extra = {}, { confirmar } = {}) {
     confirmado = await confirmarEn(e, `${titulo} en ${e.nombre}`, confirmar);
     if (confirmado === null) return false;
   }
-  const ok = await correr(`${titulo} · ${e.nombre}`, { accion: accionar, entorno: e.nombre, confirmado, ...extra });
+  const ok = await correr(`${titulo} en ${e.nombre}`, { accion: accionar, entorno: e.nombre, confirmado, ...extra });
   await recargarProyecto();
   return ok;
 }
@@ -203,6 +207,7 @@ async function abrirProyecto(ruta) {
   const antes = recordado('base');
   base = P.entornos.some(e => e.nombre === antes) ? antes : (P.entornos[0]?.nombre ?? null);
   vista = 'bases';
+  capa = null;
   Editor.reiniciar();
   marco();
   P.entornos.forEach(e => cargarBase(e.nombre));
@@ -229,7 +234,7 @@ async function cargarBase(nombre) {
   if (estados.get(nombre) !== marca) return; // llegó otra carga más nueva
   estados.set(nombre, d);
   pintarLado();
-  if (nombre === base && vista === 'bases') pintar();
+  if (vista === 'bases') pintar(); else if (vista === 'sandbox' && nombre === 'sandbox') pintar();
   if (nombre === base) Editor.alCambiarBase();
 }
 
@@ -241,50 +246,101 @@ const adoptable = (d) => !d.migraciones.length && d.con_tablas && d.entorno.pers
 
 /** Resume una base: { tono, titulo, detalle } */
 function resumir(d) {
-  if (!d || d.cargando) return { tono: 'cargando', titulo: 'Revisando…' };
+  if (!d || d.cargando) return { tono: 'cargando', titulo: 'Revisando' };
   if (d.error) return { tono: 'mal', titulo: 'No se pudo conectar', detalle: d.error, prueba: d.prueba };
   if (d.falta) return { tono: 'aviso', titulo: 'Esta rama todavía no tiene base', detalle: `Aplicar la crea a partir de la de tu rama de origen (rama ${d.rama || 'actual'}).` };
   const cuenta = (s) => d.migraciones.filter(m => m.situacion === s).length;
   const malas = cuenta('modificada') + cuenta('huerfana');
   const pend = cuenta('pendiente') + d.repetibles.filter(r => r.estado !== 'al_dia').length;
-  if (malas) return { tono: 'mal', titulo: `${plural(malas, 'migración no cuadra', 'migraciones no cuadran')}`, detalle: 'Un archivo ya aplicado cambió o ya no existe. Están marcadas abajo.' };
-  if (d.drift.length) return { tono: 'aviso', titulo: `${plural(d.drift.length, 'cambio', 'cambios')} sin migración`, detalle: d.entorno.personal ? 'Conviértelos en una migración para compartirlos.' : 'Alguien cambió esta base sin usar Marga.', pend };
+  if (malas) return { tono: 'mal', titulo: `${plural(malas, 'migración no cuadra', 'migraciones no cuadran')}`, detalle: 'Un archivo ya aplicado cambió o ya no existe: en Bases es el cuadro con marco.' };
+  if (d.drift.length) return { tono: 'aviso', titulo: `${plural(d.drift.length, 'cambio', 'cambios')} a mano`, detalle: d.entorno.personal ? `${d.drift.length === 1 ? 'Conviértelo en una migración para compartirlo' : 'Conviértelos en una migración para compartirlos'}.` : 'Alguien cambió esta base sin usar Marga. Hasta resolverlo no se le puede aplicar nada.' };
   if (pend) return { tono: 'aviso', titulo: `${plural(pend, 'cambio por aplicar', 'cambios por aplicar')}`, pend };
   if (adoptable(d)) return { tono: 'aviso', titulo: 'Esta base ya tiene tablas', detalle: 'Adóptalas para que Marga empiece a seguirlas.' };
   return { tono: 'bien', titulo: 'Al día', detalle: d.migraciones.length ? '' : 'Todavía no hay migraciones.' };
 }
 
+// ---------------------------------------------------------------- las migraciones del mosaico
+
+const partir = (id) => { const [v, ...resto] = id.split('_'), t = resto.join(' '); return [v, t.charAt(0).toUpperCase() + t.slice(1)]; };
+const tituloDe = (id) => { const [v, t] = partir(id); return `${numero(v)}. ${t || id}`; };
+/** Lo último que se supo de una base, para que no parpadee mientras se vuelve a leer. */
+const conocido = (nombre) => { const d = estados.get(nombre); return d?.cargando && d.anterior?.migraciones ? d.anterior : d; };
+
+/** Todas las migraciones que existen: las de tus archivos y las que solo están en alguna base. */
+function columnasDelProyecto() {
+  const por = new Map(P.migraciones.map(m => [m.id, { ...m, archivo: true }]));
+  for (const { nombre } of P.entornos) for (const m of conocido(nombre)?.migraciones || []) if (!por.has(m.id)) por.set(m.id, { id: m.id, clase: 'otra', archivo: false });
+  const columnas = [...por.values()].map(c => { const [version, titulo] = partir(c.id); return { ...c, version, titulo }; })
+    .sort((a, b) => Number(a.version) - Number(b.version) || a.id.localeCompare(b.id));
+  // Los objetos de sql/ se renuevan con cada cambio: siempre van al final.
+  if (P.archivos.some(a => a.grupo === 'repetibles')) columnas.push({ id: '~sql', sql: true, archivo: true, version: '', titulo: 'Vistas y funciones' });
+  return columnas;
+}
+
+function filaDe(e) {
+  const d = conocido(e.nombre), r = resumir(d), por = new Map((d?.migraciones || []).map(m => [m.id, m]));
+  const alDia = !!d?.repetibles && d.repetibles.every(f => f.estado === 'al_dia');
+  const situacion = (c) => {
+    if (c.sql) return alDia ? 'aplicada' : 'pendiente';
+    const m = por.get(c.id);
+    return !m ? 'pendiente' : m.situacion === 'modificada' || m.situacion === 'huerfana' ? 'mal' : m.aplicada_en ? 'aplicada' : 'pendiente';
+  };
+  const pend = d?.migraciones ? d.migraciones.filter(m => m.situacion === 'pendiente').length + d.repetibles.filter(x => x.estado !== 'al_dia').length : 0;
+  const drift = d?.drift?.length || 0;
+  return {
+    nombre: e.nombre, color: colorDe(e.nombre), titulo: r.titulo, conectada: !!d?.migraciones, drift, situacion,
+    // El cuadro inclinado ya dice que hay cambios a mano: aquí cabe lo que le falta.
+    resumen: r.tono === 'mal' || r.tono === 'cargando' || d?.falta ? r.titulo : pend ? `${pend === 1 ? 'Le falta' : 'Le faltan'} ${pend}` : d.migraciones.length ? 'Completa' : r.titulo,
+    pend: r.pend && !d.falta ? r.pend : 0, verbo: `Aplicar ${r.pend}`,
+  };
+}
+
 // ---------------------------------------------------------------- marco
+
+const SECCIONES = [['bases', 'Bases'], ['editor', 'Editor'], ['cambios', 'Cambios'], ['esquema', 'Esquema'], ['sandbox', 'Sandbox'], ['equipo', 'Equipo']];
 
 function marco() {
   document.title = `${P.nombre} — Marga`;
-  const boton = (id, texto) => h('button', { 'data-vista': id, onclick: () => ir(id) }, icono(id), texto);
   $('#app').replaceChildren(h('div.marco',
-    h('aside.lado',
-      h('button.proyecto', { title: 'Cambiar de proyecto', onclick: () => bienvenida().catch(fallo) },
-        h('b.corta', P.nombre), h('span.tenue.corta', { style: 'display:block;font-size:12px', title: P.ruta }, P.ruta)),
-      h('nav.nav', { 'aria-label': 'Secciones' }, boton('bases', 'Bases'), boton('editor', 'Editor'), boton('cambios', 'Cambios')),
-      h('div.fila-bases', h('h2', 'Bases de datos', h('button.mas', { title: 'Agregar una base', 'aria-label': 'Agregar una base', onclick: agregarBase }, '+')), h('div.bases')),
-      h('div.pie', 'Marga ' + version)),
-    h('main.principal-area', h('div.vista'))));
+    h('header.cabecera',
+      h('button.proyecto', { title: `${P.ruta}\nCambiar de proyecto`, onclick: () => bienvenida().catch(fallo) }, P.nombre),
+      h('nav', { 'aria-label': 'Secciones' }, SECCIONES.map(([id, t]) => h('button', { 'data-vista': id, onclick: () => ir(id) }, t))),
+      h('div.elegir-base'), botonTema()),
+    h('main.vista')));
   pintarLado();
   pintar();
 }
 
+/** Lo que rodea a la pantalla: la sección actual, las bases para elegir y el color de la elegida. */
 function pintarLado() {
-  const caja = $('.bases');
+  const caja = $('.elegir-base');
   if (!caja) return;
-  caja.replaceChildren(...P.entornos.map(e => {
-    const r = resumir(estados.get(e.nombre));
-    return h('button', { 'aria-current': e.nombre === base ? 'true' : null, title: r.titulo, 'data-base': e.nombre, onclick: () => elegirBase(e.nombre) },
-      h('span.punto', { clase: r.tono }), h('span.corta.crece', e.nombre), e.produccion && h('span.etiqueta.prod', 'prod'));
-  }));
-  if (!P.entornos.length) caja.append(h('p.tenue', { style: 'padding:4px 9px;font-size:13px' }, 'Todavía no hay ninguna.'));
   document.querySelectorAll('[data-vista]').forEach(b => b.dataset.vista === vista ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  $('.marco').dataset.color = vista === 'equipo' ? 'azul' : vista === 'sandbox' ? colorDelSandbox() : base ? colorDe(base) : 'gris';
+  const aqui = base && ['editor', 'cambios', 'esquema'].includes(vista);
+  caja.replaceChildren(...(aqui ? P.entornos.map(e => {
+    const r = resumir(estados.get(e.nombre));
+    return h('button', { 'aria-pressed': String(e.nombre === base), title: r.titulo, 'data-base': e.nombre, 'data-color': colorDe(e.nombre), onclick: () => elegirBase(e.nombre) }, h('span.marca', { clase: r.tono }), e.nombre);
+  }) : []));
+  document.querySelectorAll('.cabeza-panel').forEach(pintarCabeza);
 }
+const colorDelSandbox = () => P.sandbox ? colorDe('sandbox') : 'morado';
+
+/** El nombre de la base elegida y su hilera, arriba del panel de color. */
+function pintarCabeza(caja) {
+  const e = entorno();
+  if (!e) return;
+  const d = conocido(e.nombre), f = filaDe(e);
+  caja.replaceChildren(h('p.nombre-base', { title: e.url }, e.nombre),
+    d?.migraciones ? crearTira(h, { cuadros: columnasDelProyecto().filter(c => !c.sql).map(c => f.situacion(c) !== 'pendiente'), drift: f.drift }) : h('p', f.titulo));
+}
+const cabezaPanel = () => { const c = h('div.cabeza-panel'); pintarCabeza(c); return c; };
+/** Una pantalla con su panel de color a la izquierda. */
+const conPanel = (panel, ...cuerpo) => h('div.con-panel', h('aside.panel', panel), h('div.cuerpo', cuerpo));
 
 function elegirBase(n) {
   base = n;
+  capa = null;
   recordar('base', n);
   pintarLado();
   if (vista !== 'editor') pintar();
@@ -295,15 +351,13 @@ function ir(v) { vista = v; pintarLado(); pintar(); }
 function pintar() {
   const v = $('.vista');
   if (!v) return;
-  if (!base) return v.replaceChildren(sinBases());
+  if (!base && vista !== 'equipo') return v.replaceChildren(sinBases());
   if (vista === 'editor') return Editor.pintar(v);
-  Editor.guardarVista();
-  if (vista === 'cambios') return pintarCambios(v);
-  pintarBase(v);
+  ({ cambios: pintarCambios, esquema: pintarEsquema, sandbox: pintarSandbox, equipo: pintarEquipo, bases: pintarBases })[vista](v);
 }
 
 const sinBases = () => h('div.hoja', h('h1', 'Conecta tu base de datos'),
-  h('p.medio', 'Agrega la base en la que trabajas. La contraseña se queda en tu computadora: Marga la guarda en .marga/entornos.json, que no se sube a git.'),
+  h('p', 'Agrega la base en la que trabajas. La contraseña se queda en tu computadora: Marga la guarda en .marga/entornos.json, que no se sube a git.'),
   h('div', h('button.boton.principal', { onclick: agregarBase }, 'Agregar una base')));
 
 function agregarBase() {
@@ -314,7 +368,7 @@ function agregarBase() {
   dialogo({
     titulo: 'Agregar una base', aceptar: 'Agregar y probar',
     cuerpo: [h('label.campo', 'Nombre', nombre), h('label.campo', 'Cadena de conexión', url),
-      h('label.marca', compartida, 'La usa todo el equipo (solo se podrá consultar desde el editor)')],
+      h('label.casilla', compartida, 'La usa todo el equipo (solo se podrá consultar desde el editor)')],
     async alAceptar() {
       const n = nombre.value.trim();
       if (P.entornos.some(e => e.nombre === n)) throw new Error(`Ya hay una base que se llama ${n}`);
@@ -332,54 +386,100 @@ function agregarBase() {
 // ---------------------------------------------------------------- Bases
 
 const SITUACION = {
-  aplicada: { tono: 'bien', texto: '' }, pendiente: { tono: 'aviso', texto: 'pendiente' }, modificada: { tono: 'mal', texto: 'el archivo cambió después de aplicarse' },
-  huerfana: { tono: 'mal', texto: 'no existe el archivo' }, renumerada: { tono: 'bien', texto: 'cambió de número' },
+  aplicada: { tono: 'bien', texto: 'aplicada' }, pendiente: { tono: 'aviso', texto: 'pendiente' }, modificada: { tono: 'mal', texto: 'el archivo cambió después de aplicarse' },
+  huerfana: { tono: 'mal', texto: 'aplicada, pero no existe el archivo' }, renumerada: { tono: 'bien', texto: 'aplicada con otro número' },
 };
 
-function pintarBase(v) {
-  const e = entorno();
-  let d = estados.get(base);
-  if (d?.cargando && d.anterior?.migraciones) d = { ...d.anterior, cargando: false }; // que no parpadee al recargar
-  const r = resumir(d);
-  const corre = (texto, clase, alHacer, op = {}) => h('button.boton', { clase, onclick: alHacer, 'data-corre': true, disabled: corriendo, ...op }, texto);
-  const listo = d && !d.cargando && !d.error;
-  const aplicadas = listo ? d.migraciones.filter(m => m.aplicada_en) : [];
+const corre = (texto, clase, alHacer, op = {}) => h('button.boton', { clase, onclick: alHacer, 'data-corre': true, disabled: corriendo, ...op }, texto);
 
-  v.replaceChildren(h('div.hoja',
-    h('div.fila', h('h1.corta', e.nombre), h('span.etiqueta', { clase: e.produccion ? 'prod' : '' }, e.produccion ? 'producción' : e.personal ? 'tu base' : 'compartida'),
-      h('span.tenue.corta.crece', { title: e.url }, `${MOTORES[e.motor] || e.motor}${d?.base ? ` · ${d.base}` : ''}${d?.rama ? ` · rama ${d.rama}` : ''}`),
-      h('button.boton', { onclick: () => { cargarBase(base); pintar(); } }, 'Actualizar')),
+/** Los cambios, como frases. */
+const listaFrases = (xs, quien) => h('ul.frases', xs.map(x => h('li', { title: x }, enFrase(x, quien))));
 
-    h('section.estado', { 'aria-label': 'Estado' }, h('span.punto', { clase: r.tono }),
-      h('div.crece', h('strong', r.titulo), r.detalle && h('span.medio', r.detalle), r.prueba && h('p.tenue', 'Prueba: ', h('code', r.prueba))),
-      listo && (r.pend || d.falta) ? [corre('Ver el SQL', '', () => accion('Simular', 'simular')),
-        corre(d.falta ? 'Crear y aplicar' : `Aplicar ${r.pend}`, 'principal', () => accion('Aplicar', 'up', {}, { confirmar: 'Se aplicará todo lo pendiente en una base que usan otras personas.' }))] : null,
-      listo && adoptable(d) ? corre('Adoptar estas tablas', 'principal', () => accion('Adoptar', 'adoptar'), { title: 'Crea la primera migración con lo que la base ya tiene' }) : null),
+/** Los primeros cambios a mano; los demás se abren aparte para no tapar el mosaico. */
+function resumenDeCambios(e, xs) {
+  const quien = e.personal ? 'tu' : 'alguien';
+  if (xs.length <= 3) return listaFrases(xs, quien);
+  const lista = listaFrases(xs.slice(0, 2), quien);
+  lista.append(h('li', h('button.enlace', { onclick: () => e.personal ? ir('cambios') : dialogo({ titulo: `Cambios a mano en ${e.nombre}`, aceptar: 'Listo', cuerpo: h('div.larga', listaFrases(xs, quien)), alAceptar() {} }) }, `y ${xs.length - 2} más`)));
+  return lista;
+}
 
-    listo && d.drift.length ? h('section.tarjeta',
-      h('header', h('h2', 'Cambios sin migración'),
-        corre('Aceptarlos así', '', () => accion('Aceptar cambios', 'aceptar-drift', {}, { confirmar: 'Marga tomará el estado actual como el correcto, sin crear una migración.' })),
-        e.personal && h('button.boton.principal', { onclick: () => ir('cambios') }, 'Crear migración')),
-      h('div.lista-cambios', d.drift.join('\n'))) : null,
+let mosaico = null;
+function pintarBases(v) {
+  if (!v.querySelector('.bases')) {
+    const caja = h('div.caja-mosaico');
+    v.replaceChildren(h('div.bases', caja, h('aside.ficha.oculto'), h('section.estado', { 'aria-label': 'Estado' })));
+    mosaico = crearMosaico(caja, {
+      h, alElegirBase: elegirBase, alElegirCapa: (id) => { capa = capa === id ? null : id; pintarBases(v); },
+      alAplicar: (n) => { elegirBase(n); aplicar(); },
+    });
+  }
+  const columnas = columnasDelProyecto(), c = columnas.find(x => x.id === capa);
+  if (!c) capa = null;
+  const ficha = v.querySelector('.ficha');
+  ficha.classList.toggle('oculto', !c);
+  ficha.replaceChildren(...(c ? fichaDeMigracion(c).flat(3).filter(Boolean) : []));
+  mosaico.pintar({ columnas, filas: P.entornos.map(filaDe), base, capa });
+  v.querySelector('.estado').replaceChildren(...estadoDeBase().flat(3).filter(Boolean));
+}
 
-    listo ? h('section.tarjeta',
-      h('header', h('h2', 'Migraciones'), h('span.tenue', plural(aplicadas.length, 'aplicada', 'aplicadas')),
-        aplicadas.length ? corre('Revertir la última', '', () => revertir(aplicadas.at(-1))) : null,
-        d.migraciones.length && e.personal ? corre('Probar todas', '', () => accion('Probar', 'verificar'), { title: 'Las aplica y revierte en una base desechable' }) : null),
-      d.migraciones.length ? h('ul.migraciones', d.migraciones.toReversed().map(m => {
-        const s = SITUACION[m.situacion];
-        return h('li', h('button', { disabled: !m.archivo, title: m.archivo ? 'Abrir en el editor' : '', onclick: () => Editor.abrir(m.archivo) },
-          h('span.punto', { clase: s.tono }),
-          h('span.corta.mono', m.id),
-          h('span.fila', m.riesgo && m.riesgo !== 'bajo' && m.situacion === 'pendiente' ? h('span.t-aviso', `riesgo ${m.riesgo}`) : null,
-            h('span', { clase: s.tono === 'bien' ? 'tenue' : 't-' + s.tono }, s.texto + (m.fuera_de_orden ? ' (fuera de orden)' : ''),
-              m.aplicada_en ? h('span.tenue', { title: `${m.aplicada_por} · ${m.duracion_ms} ms` }, `${s.texto ? ' · ' : ''}${hora(m.aplicada_en)}`) : null))));
-      })) : h('div.relleno.medio', e.personal ? 'Cambia tu base desde el editor y crea la primera migración en Cambios.' : 'Todavía no se ha aplicado ninguna.')) : null,
+const aplicar = () => accion('Aplicar', 'up', {}, { confirmar: 'Se aplicará todo lo pendiente en una base que usan otras personas.' });
 
-    listo && d.repetibles.length ? h('section.tarjeta', h('header', h('h2', 'Objetos repetibles'), h('span.tenue', 'se vuelven a aplicar cuando cambian')),
-      h('ul.migraciones', d.repetibles.map(x => h('li', h('button', { onclick: () => Editor.abrir(x.archivo) },
-        h('span.punto', { clase: x.estado === 'al_dia' ? 'bien' : 'aviso' }), h('span.corta.mono', x.archivo),
-        h('span', { clase: x.estado === 'al_dia' ? 'tenue' : 't-aviso' }, { al_dia: 'al día', nuevo: 'nuevo', cambiado: 'cambió' }[x.estado])))))) : null));
+/** La franja de abajo: qué le pasa a la base elegida y qué se puede hacer. */
+function estadoDeBase() {
+  const e = entorno(), d = conocido(base), r = resumir(d), listo = d && !d.cargando && !d.error;
+  const ultima = listo ? d.migraciones.filter(m => m.aplicada_en).at(-1) : null;
+  const viejas = listo ? d.repetibles.filter(x => x.estado !== 'al_dia') : [];
+  const deQuien = e.produccion ? 'producción' : e.nombre === 'sandbox' ? 'base desechable' : e.personal ? 'tu base' : 'compartida por el equipo';
+  return [
+    h('div.que-pasa', h('h1', h('b', e.nombre), h('span', r.titulo)),
+      listo && d.drift.length ? resumenDeCambios(e, d.drift) : null, r.detalle && h('p', r.detalle), r.prueba && h('p', 'Prueba: ', h('code', r.prueba)),
+      viejas.length ? h('p', 'Por aplicar en sql/: ', viejas.map((x, i) => [i ? ', ' : '', h('button.enlace', { onclick: () => Editor.abrir(x.archivo) }, x.archivo.split('/').slice(1).join('/'))])) : null,
+      listo && !d.migraciones.length && !adoptable(d) && !d.drift.length ? h('p', 'Cambia tu base desde el editor y crea la primera migración en Cambios.') : null),
+    h('div.que-hacer',
+      listo && (r.pend || d.falta) ? [corre(d.falta ? 'Crear y aplicar' : `Aplicar ${r.pend}`, 'principal', aplicar), corre('Ver el SQL', '', () => accion('Simular', 'simular'))] : null,
+      listo && adoptable(d) ? corre('Adoptar estas tablas', 'principal', () => accion('Adoptar', 'adoptar'), { title: 'Crea la primera migración con lo que la base ya tiene' }) : null,
+      listo && d.drift.length ? [e.personal && h('button.boton.principal', { onclick: () => ir('cambios') }, 'Crear migración'),
+        corre(d.drift.length === 1 ? 'Aceptarlo así' : 'Aceptarlos así', '', () => accion('Aceptar cambios', 'aceptar-drift', {}, { confirmar: 'Marga tomará el estado actual como el correcto, sin crear una migración.' }))] : null,
+      ultima ? corre('Revertir la última', '', () => revertir(ultima), { title: `${tituloDe(ultima.id)} (${hora(ultima.aplicada_en)}, ${ultima.aplicada_por})` }) : null,
+      ultima && e.personal ? corre('Probar todas', '', () => accion('Probar', 'verificar'), { title: 'Las aplica y revierte en una base desechable' }) : null),
+    h('footer', h('span.corta', { title: e.url }, [deQuien, d?.rama && `rama ${d.rama}`, e.url].filter(Boolean).join(', ')), h('span.crece'),
+      h('button.enlace', { onclick: () => elegirColor(e) }, 'Cambiar su color'), h('button.enlace', { onclick: agregarBase }, 'Agregar una base'), h('button.enlace', { onclick: recargarProyecto }, 'Actualizar')),
+  ];
+}
+
+function elegirColor(e) {
+  const actual = colorDe(e.nombre);
+  const opciones = COLORES.map(([c, t]) => h('label', { 'data-color': c }, h('input', { type: 'radio', name: 'color', value: c, checked: c === actual }), h('span', t)));
+  dialogo({
+    titulo: `El color de ${e.nombre}`, aceptar: 'Usar este', cuerpo: h('div.paleta', { role: 'radiogroup', 'aria-label': 'Color' }, opciones),
+    alAceptar() {
+      const c = opciones.map(o => $('input', o)).find(i => i.checked).value, de = recordado('colores') || {}, dueno = [...colores()].find(([n, x]) => x === c && n !== e.nombre)?.[0];
+      // Dos bases iguales se confundirían: si otra lo tenía, se intercambian.
+      recordar('colores', { ...de, [e.nombre]: c, ...(dueno && { [dueno]: actual }) });
+      pintarLado(); pintar();
+    },
+  });
+}
+
+let pedidoFicha = 0;
+function fichaDeMigracion(c) {
+  const codigo = h('div.codigo');
+  const en = c.sql ? [] : P.entornos.map(e => [e, conocido(e.nombre)?.migraciones?.find(m => m.id === c.id), !!conocido(e.nombre)?.migraciones]);
+  const riesgo = en.map(([, m]) => m?.riesgo).find(Boolean), ruta = P.archivos.find(a => a.grupo === 'migraciones' && nombreArchivo(a.ruta) === `${c.id}.up.sql`)?.ruta;
+  if (ruta) {
+    const n = ++pedidoFicha;
+    dePro('GET', 'archivo', { ruta }).then(a => { if (n === pedidoFicha) mostrarSQL(codigo, P.motor, a.contenido.trimEnd()); }).catch(fallo);
+  }
+  return [
+    h('header', h('button.cerrar-ficha', { 'aria-label': 'Volver a la base', onclick: () => { capa = null; pintar(); } }, '×'), h('h1', c.titulo), h('p.tenue', c.sql ? 'Los objetos de sql/ se escriben completos y se vuelven a aplicar cada vez que cambian, siempre después de las migraciones.' : `Migración ${numero(c.version)}. ${HACE[c.clase]}.`)),
+    c.sql ? h('section', h('ul.renglones', P.archivos.filter(a => a.grupo === 'repetibles').map(a => h('li', h('button', { onclick: () => Editor.abrir(a.ruta) }, a.ruta))))) : null,
+    en.length ? h('section', h('ul.renglones', en.map(([e, m, hay]) => h('li', { 'data-color': colorDe(e.nombre) }, h('span.marca', { clase: m && m.situacion !== 'pendiente' ? 'bien' : 'aviso' }), h('b.crece', e.nombre),
+      m ? h('span', { clase: SITUACION[m.situacion].tono === 'mal' ? 't-mal' : 'tenue' }, m.situacion === 'aplicada' ? hora(m.aplicada_en) : SITUACION[m.situacion].texto + (m.fuera_de_orden ? ', fuera de orden' : '')) : h('span.tenue', hay ? 'no la tiene' : 'sin conexión'))))) : null,
+    riesgo && riesgo !== 'bajo' ? h('section', h('p', h('b', `Riesgo ${riesgo}. `), 'Revísala antes de aplicarla en una base con datos.')) : null,
+    ruta ? h('section', h('h2', 'Lo que aplica'), codigo, h('div.fila', h('button.boton', { onclick: () => Editor.abrir(ruta) }, 'Abrir en el editor'))) : null,
+    !c.sql && !c.archivo ? h('section', h('p', 'Está aplicada en una base, pero no tienes su archivo. Si la tiene tu equipo, bájala en Equipo o con git pull.')) : null,
+  ];
 }
 
 async function revertir(m) {
@@ -387,19 +487,24 @@ async function revertir(m) {
   if (!e.personal) return accion('Revertir la última', 'down', {}, { confirmar: `Se deshará ${m.id} en una base que usan otras personas. Lo que guardaba (columnas, tablas) se pierde.` });
   dialogo({
     titulo: 'Revertir la última migración', aceptar: 'Revertir', peligro: true,
-    cuerpo: h('p.medio', 'Se correrá el DOWN de ', h('code', m.id), ` en ${e.nombre}. Los datos de las columnas o tablas que creó se pierden.`),
+    cuerpo: h('p', 'Se correrá el DOWN de ', h('code', m.id), ` en ${e.nombre}. Los datos de las columnas o tablas que creó se pierden.`),
     alAceptar() { accion('Revertir la última', 'down'); },
   });
 }
 
 // ---------------------------------------------------------------- Cambios
 
+/** El número que tendría la siguiente; vacío si las versiones no son números corridos. */
+function siguiente() {
+  const vs = P.migraciones.map(m => partir(m.id)[0]);
+  return vs.every(v => /^\d{1,6}$/.test(v)) ? String(Math.max(0, ...vs.map(Number)) + 1) : '';
+}
+
 let pedidoCambios = 0;
-async function pintarCambios(v, renombres = [], descripcion = '') {
+async function pintarCambios(v, renombres = [], escrito = '') {
   const e = entorno(), n = ++pedidoCambios;
-  const cabeza = h('div', h('h1', 'Cambios'), h('p.medio', `Lo que cambiaste en ${e.nombre} desde la última migración.`));
-  const mensaje = (titulo, texto, ...mas) => v.replaceChildren(h('div.hoja', cabeza, h('section.estado', h('div.crece', h('strong', titulo), h('span.medio', texto)), ...mas)));
-  if (!e.personal) return mensaje(`${e.nombre} es compartida`, 'Las migraciones se crean desde tu propia base. Elige la tuya a la izquierda.');
+  const mensaje = (titulo, texto, ...mas) => v.replaceChildren(conPanel(cabezaPanel(), h('div.hoja', h('h1', titulo), texto && h('p', texto), mas.length ? h('div.fila', mas) : null)));
+  if (!e.personal) return mensaje(`${e.nombre} es compartida`, 'Las migraciones se crean desde tu propia base. Elige la tuya arriba a la derecha.');
   if (!v.querySelector('.previa')) mensaje('Comparando…', '');
   let c;
   try { c = await dePro('POST', 'cambios', { datos: { entorno: e.nombre, renombres } }); } catch (err) {
@@ -409,25 +514,28 @@ async function pintarCambios(v, renombres = [], descripcion = '') {
   if (n !== pedidoCambios || vista !== 'cambios') return;
   if (!c.cambios.length) {
     return mensaje('No hay cambios', 'Haz un ALTER, un CREATE o lo que necesites, marca «Guardar en la base» y vuelve aquí.',
-      h('button.boton', { onclick: () => ir('editor') }, 'Ir al editor'), h('button.boton', { onclick: () => pintarCambios(v) }, 'Volver a comparar'));
+      h('button.boton.principal', { onclick: () => ir('editor') }, 'Ir al editor'), h('button.boton', { onclick: () => pintarCambios(v) }, 'Volver a comparar'));
   }
-  const pend = estados.get(base)?.migraciones?.some(m => m.situacion === 'pendiente');
-  const campo = h('input', { type: 'text', id: 'que-cambiaste', value: descripcion, placeholder: 'agregar teléfono a clientes', autocomplete: 'off' });
-  const crear = h('button.boton.principal', { type: 'submit', 'data-corre': true, disabled: corriendo || pend }, 'Crear migración');
-  const up = h('div.codigo'), down = h('div.codigo');
-  v.replaceChildren(h('div.hoja', cabeza,
-    h('section.tarjeta', h('header', h('h2', plural(c.cambios.length, 'cambio', 'cambios')), h('button.boton', { onclick: () => pintarCambios(v, renombres, campo.value) }, 'Volver a comparar')),
-      h('div.lista-cambios', c.cambios.join('\n'))),
-    c.renombres.length ? h('section.tarjeta', h('header', h('h2', '¿Renombraste algo?')),
-      h('div.relleno.pila', h('p.medio', 'Si no lo marcas, se borra y se crea de nuevo, y en las demás bases se pierden sus datos.'),
-        c.renombres.map(r => h('label.marca', h('input', {
+  const cambios = conRenombres(c.cambios, c.renombres.filter(r => r.elegido).map(r => r.texto)), uno = cambios.length === 1;
+  const pend = conocido(base)?.migraciones?.some(m => m.situacion === 'pendiente');
+  const sugerido = sugerirNombre(cambios), num = siguiente();
+  const campo = h('input', { type: 'text', id: 'que-cambiaste', value: escrito || sugerido, placeholder: 'agregar teléfono a clientes', autocomplete: 'off' });
+  const deLaPersona = () => campo.value === sugerido ? '' : campo.value; // lo sugerido se vuelve a calcular; lo escrito se respeta
+  const crear = h('button.boton.principal', { type: 'submit', 'data-corre': true, disabled: corriendo || pend }, num ? `Crear la migración ${num}` : 'Crear migración');
+  const up = h('div.codigo'), down = h('div.codigo'), peor = ['alto', 'medio', 'bajo'].find(k => c.riesgo.some(x => x.nivel === k));
+  v.replaceChildren(conPanel([cabezaPanel(), h('p', `${plural(cambios.length, 'cambio hecho a mano', 'cambios hechos a mano')}, todavía sin migración.`), h('div.grande', { 'aria-hidden': 'true' }, h('span.cuadro.inclinada', String(cambios.length)))],
+    h('div.hoja', h('div.titular', h('h1', uno ? enFrase(cambios[0]) : `Hiciste ${cambios.length} cambios en ${e.nombre}`), h('button.enlace', { onclick: () => pintarCambios(v, renombres, deLaPersona()) }, 'Volver a comparar')),
+      uno ? null : listaFrases(cambios, 'tu'),
+      c.renombres.length ? h('section', h('h2', '¿Renombraste algo?'),
+        h('p', 'Si no lo marcas, se borra y se crea de nuevo, y en las demás bases se pierden sus datos.'),
+        h('div.pila', c.renombres.map(r => h('label.casilla', h('input', {
           type: 'checkbox', checked: r.elegido,
-          onchange: (ev) => pintarCambios(v, ev.target.checked ? [...renombres, r.opcion] : renombres.filter(x => x !== r.opcion), campo.value),
-        }), h('span.mono', r.texto))))) : null,
-    c.avisos.length || c.riesgo.length ? h('section.tarjeta', h('header', h('h2', 'Ten en cuenta')),
-      h('ul.relleno.pila', c.avisos.map(a => h('li', a)), c.riesgo.map(x => h('li', h('span', { clase: x.nivel === 'bajo' ? 'tenue' : 't-aviso' }, `Riesgo ${x.nivel}: `), x.mensaje, x.sugerencia && h('span.tenue', ' ' + x.sugerencia))))) : null,
-    h('section.tarjeta', h('header', h('h2', 'La migración que se va a crear')), h('div.previa', h('div', h('h3', 'UP: aplica el cambio'), up), h('div', h('h3', 'DOWN: lo deshace'), down))),
-    h('form.tarjeta.fija', {
+          onchange: (ev) => pintarCambios(v, ev.target.checked ? [...renombres, r.opcion] : renombres.filter(x => x !== r.opcion), deLaPersona()),
+        }), h('code', r.texto))))) : null,
+      h('div.previa', h('section', h('h2', 'Aplicar'), up), h('section', h('h2', 'Deshacer'), down)),
+      peor || c.avisos.length ? h('section', h('h2', peor ? `Riesgo ${peor}` : 'Ten en cuenta'),
+        h('ul.pila', c.riesgo.map(x => h('li', c.riesgo.length > 1 && h('b', `${x.nivel}: `), x.mensaje, x.sugerencia && h('span.tenue', ' ' + x.sugerencia))), c.avisos.map(a => h('li', a)))) : null),
+    h('form.fija', {
       onsubmit: async (ev) => {
         ev.preventDefault();
         if (!campo.value.trim()) { avisar('Escribe qué cambiaste', true); return campo.focus(); }
@@ -437,10 +545,143 @@ async function pintarCambios(v, renombres = [], descripcion = '') {
           if (nueva) Editor.abrir(nueva.ruta);
         }
       },
-    }, h('div.relleno.pila', h('label.campo', { htmlFor: 'que-cambiaste' }, '¿Qué cambiaste?'), h('div.fila', campo, crear),
-      pend ? h('p.t-aviso', 'Primero aplica lo pendiente en esta base.') : null))));
+    }, h('label', { htmlFor: 'que-cambiaste' }, '¿Qué cambiaste?'), h('div.fila', campo, crear), pend ? h('p', 'Primero aplica lo pendiente en esta base.') : null)));
   mostrarSQL(up, e.motor, c.up.trimEnd() || '-- Estos cambios no se pueden generar solos: escribe la migración a mano.');
   mostrarSQL(down, e.motor, c.down.trimEnd());
+}
+
+// ---------------------------------------------------------------- Esquema
+
+let pedidoEsquema = 0;
+async function pintarEsquema(v) {
+  const n = ++pedidoEsquema, ficha = h('div.ficha-tabla'), mapa = h('div.mapa');
+  if (!v.querySelector('.mapa')) v.replaceChildren(conPanel(cabezaPanel(), h('p.centro', 'Leyendo el esquema…')));
+  let d;
+  const mensaje = (titulo, texto) => v.replaceChildren(conPanel(cabezaPanel(), h('div.hoja', h('h1', titulo), h('p', texto))));
+  try { d = await dePro('GET', 'esquema', { entorno: base }); } catch (e) {
+    if (n === pedidoEsquema) mensaje(`No se pudo leer ${base}`, e.message);
+    return;
+  }
+  if (n !== pedidoEsquema || vista !== 'esquema') return;
+  const tablas = d.objetos.filter(o => o.tipo === 'tabla'), otros = d.objetos.filter(o => o.tipo !== 'tabla');
+  if (!d.objetos.length) return mensaje(`${base} está vacía`, 'Crea una tabla en el editor o aplica tus migraciones.');
+  const usadaPor = (t) => tablas.filter(o => o.fks?.some(f => f.tabla === t.nombre) && o !== t);
+  const ver = (o) => {
+    const saltos = (titulo, xs) => xs.length ? h('section', h('h3', titulo), h('ul.renglones', xs.map(x => h('li', h('button', { onclick: () => { esquema.elegir(x, true); ver(tablas.find(t => t.nombre === x)); } }, x))))) : null;
+    const abajo = usadaPor(o).map(t => t.nombre);
+    ficha.replaceChildren(...[
+      h('header', h('button.cerrar-ficha', { 'aria-label': 'Volver al resumen', onclick: () => { esquema.elegir(null); resumen(); } }, '×'), o.tipo !== 'tabla' && h('p', o.tipo.replace('_', ' ')), h('h1', o.nombre)),
+      o.tipo === 'tabla' ? [saltos('Depende de', [...new Set((o.fks || []).map(f => f.tabla))].filter(x => x !== o.nombre && tablas.some(t => t.nombre === x))), saltos(abajo.length === 1 ? 'De ella depende' : 'De ella dependen', abajo)] : null,
+      h('div.fila', o.tipo === 'tabla' || o.tipo.startsWith('vista') ? h('button.boton.principal', { onclick: () => { ir('editor'); Editor.verDatos(o.nombre); } }, 'Ver datos') : null, h('button.boton', { onclick: () => Editor.verDDL(o) }, 'Ver su SQL')),
+    ].flat(3).filter(Boolean));
+  };
+  const resumen = () => ficha.replaceChildren(...[h('p', `${plural(tablas.length, 'tabla', 'tablas')}. Elige una para ver de qué depende.`),
+    otros.length ? h('section', h('h3', 'Además de las tablas'), h('ul.renglones', otros.map(o => h('li', h('button', { onclick: () => { esquema.elegir(null); ver(o); } }, h('span.corta.crece', o.nombre), h('span', o.tipo.replace('_', ' '))))))) : null].filter(Boolean));
+  v.replaceChildren(conPanel([cabezaPanel(), ficha], mapa));
+  const esquema = crearEsquema(mapa, { h, tipoCorto, alElegir: ver });
+  esquema.pintar(tablas);
+  resumen();
+}
+
+// ---------------------------------------------------------------- Sandbox
+
+function pintarSandbox(v) {
+  const x = P.sandbox;
+  const cabeza = [h('p.nombre-base', 'sandbox'), h('p', 'Una base desechable para probar un cambio antes de tocar la tuya.')];
+  if (!x) {
+    const propias = P.entornos.filter(e => e.personal);
+    if (!propias.length) return v.replaceChildren(conPanel(cabeza, h('div.hoja', h('h1', 'Necesitas una base propia'), h('p', 'El sandbox se crea a partir de tu base de desarrollo.'))));
+    const de = h('select', { id: 'sandbox-de' }, propias.map(e => h('option', { value: e.nombre }, e.nombre)));
+    if (entorno()?.personal) de.value = base;
+    const seeds = h('input', { type: 'checkbox' });
+    return v.replaceChildren(conPanel(cabeza, h('div.hoja', h('h1', 'No hay un sandbox'),
+      h('p', 'Se crea en el mismo servidor, sin tus datos. Al terminar lo aceptas o lo descartas, y en los dos casos se borra.'),
+      h('label.campo.corto', { htmlFor: 'sandbox-de' }, 'A partir de', de), P.archivos.some(a => a.grupo === 'seeds') ? h('label.casilla', seeds, 'Cargar los datos de prueba') : null,
+      h('div.fila', corre('Crear sandbox', 'principal', async () => {
+        const e = P.entornos.find(q => q.nombre === de.value);
+        if (await correr('Crear sandbox', { accion: 'sandbox-crear', entorno: e.nombre, opcion: seeds.checked })) { await recargarProyecto(); if (P.sandbox) elegirBase('sandbox'); }
+      })))));
+  }
+  const d = conocido('sandbox'), r = resumir(d), sueltos = d?.drift?.length, k = x.nuevas.length;
+  const hacer = async (titulo, accionar, opcion) => { const ok = await correr(titulo, { accion: accionar, opcion }); await recargarProyecto(); return ok; };
+  const riesgo = h('input', { type: 'checkbox' });
+  const columnas = columnasDelProyecto().filter(c => !c.sql).map(c => ({ ...c, nueva: x.nuevas.includes(c.id) }));
+  const tieneOrigen = conocido(x.origen)?.migraciones, origen = P.entornos.find(e => e.nombre === x.origen);
+  v.replaceChildren(conPanel([...cabeza, h('div.crece'), h('p', `Salió de ${x.origen}, ${hora(x.creado_en)}`), h('div.fila', h('button.boton', { clase: sueltos ? '' : 'principal', onclick: () => { elegirBase('sandbox'); ir('editor'); } }, 'Trabajar en él'))],
+    h('div.hoja', h('div.pila', h('h1', !k ? 'Todavía no tiene nada nuevo' : k === 1 ? `Tiene 1 migración nueva: ${partir(x.nuevas[0])[1]}` : `Tiene ${k} migraciones nuevas`),
+      sueltos ? h('p', `Y ${plural(sueltos, 'cambio', 'cambios')} a mano: conviértelos en una migración antes de probar.`) : r.tono === 'mal' ? h('p', `${r.titulo}. ${r.detalle || ''}`) : null),
+    sueltos ? h('div.fila', h('button.boton.principal', { onclick: () => { elegirBase('sandbox'); ir('cambios'); } }, 'Crear migración')) : null,
+    columnas.length ? crearComparacion(h, columnas, [
+      { nombre: 'sandbox', color: colorDelSandbox(), tiene: (c) => !!d?.migraciones?.find(m => m.id === c.id)?.aplicada_en },
+      origen && tieneOrigen && { nombre: x.origen, color: colorDe(x.origen), tiene: (c) => !!tieneOrigen.find(m => m.id === c.id)?.aplicada_en }].filter(Boolean)) : null,
+    k > 1 ? h('ul.renglones', x.nuevas.map(id => h('li', h('button', { onclick: () => Editor.abrir(P.archivos.find(a => nombreArchivo(a.ruta) === id + '.up.sql')?.ruta) }, tituloDe(id))))) : null,
+    h('div.dos',
+      h('section', h('h2', '¿Funcionó?'), h('p', `Probar aplica, revierte y vuelve a aplicar lo nuevo. Aceptar hace esa prueba, lo aplica en ${x.origen} y borra el sandbox.`),
+        h('label.casilla', riesgo, 'Permitir migraciones de riesgo alto'),
+        h('div.fila', { 'data-color': colorDe(x.origen) }, corre(`Aceptar en ${x.origen}`, 'de-color', () => hacer('Aceptar el sandbox', 'sandbox-aceptar', riesgo.checked), { disabled: corriendo || !k || !!sueltos }),
+          corre('Probar', '', () => hacer('Probar el sandbox', 'sandbox-probar', riesgo.checked), { disabled: corriendo || !k }))),
+      h('section', h('h2', '¿No era por ahí?'), h('p', `Descartar borra la base y todo lo que hiciste en ella. ${x.origen} se queda como está.`),
+        h('div.fila', corre('Descartar', '', () => {
+          const borrar = h('input', { type: 'checkbox' });
+          dialogo({ titulo: 'Descartar el sandbox', aceptar: 'Descartar', peligro: true,
+            cuerpo: [h('p', 'La base se borra. Esto no se puede deshacer.'), x.escritas.length ? h('label.casilla', borrar, `Borrar también ${x.escritas.length === 1 ? 'la migración que escribiste' : `las ${x.escritas.length} migraciones que escribiste`} en él`) : null],
+            alAceptar() { hacer('Descartar el sandbox', 'sandbox-descartar', borrar.checked); } });
+        })))),
+    )));
+}
+
+// ---------------------------------------------------------------- Equipo
+
+let pedidoEquipo = 0;
+async function pintarEquipo(v) {
+  const n = ++pedidoEquipo;
+  let panel = [h('p.nombre-base', 'Equipo'), h('p', 'Las migraciones que compartes a través de un servidor de Marga.')];
+  if (!v.querySelector('.de-equipo')) v.replaceChildren(conPanel(panel, h('div.hoja.de-equipo', h('p', 'Consultando…'))));
+  let q;
+  try { q = await dePro('GET', 'equipo'); } catch (e) { return fallo(e); }
+  if (n !== pedidoEquipo || vista !== 'equipo') return;
+  const poner = (...xs) => v.replaceChildren(conPanel(panel, h('div.hoja.de-equipo', xs)));
+  const hacer = async (titulo, datos) => { const ok = await correr(titulo, datos); await recargarProyecto(); return ok; };
+  if (!q.usuario && !q.email) return poner(entrarAlServidor(q, v, hacer));
+  panel = [panel[0], h('p', q.repo ? `Rama ${q.rama}` : panel[1].textContent), h('div.crece'), h('p', `Entraste como ${q.usuario || q.email} en ${q.servidor.replace(/^https?:\/\//, '')}`), h('div.fila', h('button.boton', { onclick: () => hacer('Cerrar sesión', { accion: 'logout' }) }, 'Cerrar sesión'))];
+  if (!q.repo) { const elegir = await elegirRepo(q.servidor, hacer); return n === pedidoEquipo && vista === 'equipo' ? poner(elegir) : undefined; }
+  if (q.problema) return poner(h('h1', 'El servidor no responde'), h('p', q.problema), h('div.fila', h('button.boton.principal', { onclick: () => pintarEquipo(v) }, 'Volver a intentar')));
+
+  const bajar = q.por_bajar.length, enviar = q.por_enviar.length, solo = new Set(q.por_enviar);
+  const lejos = q.por_bajar.filter(c => /^\d+_/.test(c.mensaje)).map(c => { const [version, titulo] = partir(c.mensaje); return { id: c.mensaje, version, titulo, nueva: true, lejos: true }; });
+  const columnas = [...columnasDelProyecto().filter(c => c.archivo && !c.sql), ...lejos].sort((a, b) => Number(a.version) - Number(b.version));
+  poner(
+    h('h1', bajar && enviar ? `Te ${bajar === 1 ? 'falta' : 'faltan'} ${bajar} y tienes ${enviar} sin enviar` : bajar ? `Te ${bajar === 1 ? 'falta 1 migración' : `faltan ${bajar} migraciones`} del equipo` : enviar ? `Tienes ${plural(enviar, 'migración', 'migraciones')} sin enviar` : 'Todo está compartido'),
+    columnas.length ? crearComparacion(h, columnas, [{ nombre: 'Servidor', color: 'azul', tiene: (c) => c.lejos || !solo.has(c.id) }, { nombre: 'Tú', color: 'neutro', tiene: (c) => !c.lejos }]) : null,
+    bajar ? h('section', h('h2', 'Del equipo'), h('ul.renglones', q.por_bajar.map(c => h('li', h('b.crece', /^\d+_/.test(c.mensaje) ? tituloDe(c.mensaje) : c.mensaje), h('span.tenue', c.autor))))) : null,
+    enviar ? h('section', h('h2', 'Solo las tienes tú'), h('ul.renglones', q.por_enviar.map(id => h('li', h('b', tituloDe(id)))))) : null,
+    h('p', bajar && enviar ? 'Baja primero lo que falte y después envía lo tuyo.' : bajar ? 'Al bajarla se agrega a tu proyecto; aplicarla en tu base es otro paso.' : 'Tu equipo ve lo que creas cuando lo envías. Enviar también comparte tus vistas y funciones de sql/.'),
+    h('div.fila', corre(bajar ? `Bajar ${bajar}` : 'Bajar', bajar ? 'de-color' : '', () => hacer('Bajar', { accion: 'pull' })),
+      corre(enviar ? `Enviar ${enviar}` : 'Enviar', enviar && !bajar ? 'de-color' : '', () => hacer('Enviar', { accion: 'push' })),
+      h('a.boton', { href: `${q.servidor}/pages/commits.html?repo=${q.repo}`, target: '_blank', rel: 'noopener' }, 'Abrir en la web')));
+}
+
+function entrarAlServidor(q, v, hacer) {
+  const servidor = h('input', { type: 'text', value: q.servidor || 'http://localhost:8080', spellcheck: false }), email = h('input', { type: 'email', autocomplete: 'username' }), clave = h('input', { type: 'password', autocomplete: 'current-password' });
+  return h('section.entrar', h('h1', q.servidor ? 'Entra a tu servidor' : 'Este proyecto vive solo en tu computadora'),
+    h('p', q.servidor ? 'Para enviar y bajar migraciones.' : 'Puedes seguir así y compartirlo con git. Si tu equipo tiene un servidor de Marga, entra aquí.'),
+    h('form.pila.corto', { onsubmit: async (ev) => {
+      ev.preventDefault();
+      const s = servidor.value.trim().replace(/\/+$/, '');
+      const ok = await correr('Entrar', { accion: 'login', servidor: s, email: email.value.trim(), clave: clave.value });
+      clave.value = '';
+      if (!ok) return;
+      if (q.servidor) return pintarEquipo(v);
+      $('.de-equipo', v)?.replaceChildren(await elegirRepo(s, hacer));
+    } }, h('label.campo', 'Servidor', servidor), h('label.campo', 'Email', email), h('label.campo', 'Contraseña', clave), h('p.tenue', 'La contraseña no se guarda: se cambia por un token de esta computadora.'),
+    h('div', h('button.boton.principal', { type: 'submit', 'data-corre': true, disabled: corriendo }, 'Entrar'))));
+}
+
+async function elegirRepo(servidor, hacer) {
+  let xs;
+  try { xs = (await dePro('GET', 'equipo/proyectos', { servidor })).proyectos; } catch (e) { return h('section.entrar', h('h1', 'No se pudieron leer tus proyectos'), h('p', e.message)); }
+  return h('section.entrar', h('h1', 'Elige el proyecto del servidor'), h('p', `Se muestran los de ${MOTORES[P.motor]} donde puedes escribir. Para crear uno nuevo, usa la web.`),
+    xs.length ? h('ul.renglones', xs.map(x => h('li', h('button', { 'data-corre': true, onclick: () => hacer(`Vincular con ${x.nombre}`, { accion: 'link', servidor, repo: x.id }) }, h('b.crece', x.nombre), h('span.tenue', x.dueno))))) : h('p', 'No tienes ninguno todavía.'));
 }
 
 // ---------------------------------------------------------------- Editor
@@ -458,6 +699,7 @@ const Editor = (() => {
   const abiertas = new Set(); // tablas desplegadas
   const doc = () => docs.find(d => d.id === activo);
   const sucio = (d) => !!d.ruta && d.texto !== d.guardado;
+  const rotulo = (hay) => `Ejecutar${hay ? ' selección' : ''} en ${base}`;
 
   function reiniciar() {
     raiz = null; cm = null; docs = []; activo = null; filtro = ''; guardarEnBase = false;
@@ -466,32 +708,47 @@ const Editor = (() => {
 
   function construir() {
     raiz = h('div.trabajo',
-      h('div.arbol', h('div.pestanas2', { role: 'tablist' },
+      h('div.arbol.panel', h('div.cabeza-panel'), h('div.pestanas2', { role: 'tablist' },
         ...[['archivos', 'Archivos'], ['tablas', 'Tablas']].map(([id, t]) => h('button', { role: 'tab', 'data-panel': id, onclick: () => { panel = id; pintarArbol(); } }, t))), h('div.ramas')),
-      h('div.mesa', h('div.documentos', { role: 'tablist' }), h('div.barra-caja'), h('div.lienzo'), h('div.resultado.oculto')));
+      h('div.mesa', h('div.documentos', { role: 'tablist' }), h('div.lienzo'), h('div.barra-caja'), h('div.resultado.oculto')));
     cm = crearEditor($('.lienzo', raiz), {
       alCambiar(id, texto) {
         const d = docs.find(x => x.id === id);
         if (!d) return;
         const antes = sucio(d);
         d.texto = texto;
-        if (!d.ruta) recordar('consulta', texto);
+        if (d.ruta) guardarBorradores(); else recordar('consulta', texto);
         if (antes !== sucio(d)) { pintarDocs(); pintarBarra(); }
       },
       alEjecutar: () => ejecutar(), alGuardar: () => guardar().catch(fallo),
-      alSeleccionar(hay) { const b = $('.ejecutar', raiz); if (b) b.textContent = hay ? 'Ejecutar selección' : 'Ejecutar'; },
+      alSeleccionar(hay) { const b = $('.ejecutar', raiz); if (b) b.textContent = rotulo(hay); },
     });
     docs.push({ id: 'consulta', titulo: 'Consulta', texto: recordado('consulta') || '' });
     activar('consulta');
     alCambiarBase();
+    recuperarBorradores();
+  }
+
+  /** Lo que no se ha guardado sobrevive a cerrar la ventana (una ventana nativa no pregunta). */
+  function guardarBorradores() { recordar('borradores', docs.filter(sucio).map(d => ({ ruta: d.ruta, texto: d.texto, version: d.version }))); }
+  async function recuperarBorradores() {
+    for (const b of recordado('borradores') || []) {
+      try {
+        const a = await dePro('GET', 'archivo', { ruta: b.ruta });
+        if (a.contenido === b.texto || docs.some(d => d.ruta === b.ruta)) continue;
+        // Con la versión de entonces: si el archivo cambió mientras tanto, al guardar se avisa.
+        docs.push({ id: b.ruta, ruta: b.ruta, titulo: nombreArchivo(b.ruta), texto: b.texto, guardado: a.contenido, version: b.version });
+        avisar(`Se recuperó lo que no habías guardado en ${nombreArchivo(b.ruta)}`);
+      } catch { /* el archivo ya no existe */ }
+    }
+    pintarDocs();
   }
 
   function pintar(v) {
     if (!raiz) construir();
     if (v.firstChild !== raiz) v.replaceChildren(raiz);
-    pintarArbol(); pintarDocs(); pintarBarra();
+    pintarCabeza($('.cabeza-panel', raiz)); pintarArbol(); pintarDocs(); pintarBarra();
   }
-  function guardarVista() { /* el DOM y los documentos se quedan en memoria */ }
 
   function activar(id) {
     activo = id;
@@ -501,6 +758,7 @@ const Editor = (() => {
   }
 
   async function abrir(ruta) {
+    if (!ruta) return;
     if (vista !== 'editor') ir('editor');
     if (docs.some(d => d.ruta === ruta)) return activar(ruta);
     try {
@@ -514,10 +772,11 @@ const Editor = (() => {
     const quitar = () => {
       docs = docs.filter(x => x !== d);
       cm.cerrar(d.id);
+      guardarBorradores();
       if (activo === d.id) activar(docs.at(-1).id); else pintarDocs();
     };
     if (!sucio(d)) return quitar();
-    dialogo({ titulo: `${d.titulo} tiene cambios sin guardar`, aceptar: 'Cerrar sin guardar', peligro: true, cuerpo: h('p.medio', 'Si lo cierras, se pierden.'), alAceptar: quitar });
+    dialogo({ titulo: `${d.titulo} tiene cambios sin guardar`, aceptar: 'Cerrar sin guardar', peligro: true, cuerpo: h('p', 'Si lo cierras, se pierden.'), alAceptar: quitar });
   }
 
   async function guardar() {
@@ -527,13 +786,14 @@ const Editor = (() => {
     try {
       const r = await dePro('PUT', 'archivo', { ruta: d.ruta, datos: { contenido: texto, version: d.version } });
       Object.assign(d, { guardado: texto, version: r.version });
+      guardarBorradores();
       avisar(`${d.titulo} guardado`);
       cargarBase(base);
     } catch (e) {
       if (e.estado !== 409) throw e;
       dialogo({
         titulo: `${d.titulo} cambió fuera de la app`, aceptar: 'Usar lo mío', peligro: true,
-        cuerpo: h('p.medio', 'Otro programa (o git) lo modificó desde que lo abriste. Si usas lo tuyo, lo otro se pierde. Para verlo primero, cancela, cierra la pestaña y ábrelo de nuevo.'),
+        cuerpo: h('p', 'Otro programa (o git) lo modificó desde que lo abriste. Si usas lo tuyo, lo otro se pierde. Para verlo primero, cancela, cierra la pestaña y ábrelo de nuevo.'),
         async alAceptar() {
           d.version = (await dePro('GET', 'archivo', { ruta: d.ruta })).version;
           await guardar();
@@ -590,16 +850,16 @@ const Editor = (() => {
     const caja = $('.resultado', raiz), r = doc()?.resultado;
     caja.classList.toggle('oculto', !r);
     if (!r) return;
-    if (r.corriendo) return caja.replaceChildren(h('header', h('span.punto.aviso.cargando'), 'Ejecutando…'));
+    if (r.corriendo) return caja.replaceChildren(h('header', h('span.marca.cargando'), 'Ejecutando…'));
     if (r.cancelada) return caja.replaceChildren(h('header', 'Cancelada'));
     if (r.error) {
-      return caja.replaceChildren(h('header', h('span.punto.mal'), 'Error', h('span.crece'), r.linea ? h('button.boton', { onclick: () => cm.irALinea(r.linea) }, `Ir a la línea ${r.linea}`) : null),
-        h('div.cuerpo.error', { role: 'alert' }, h('p', r.error), r.prueba && h('p.medio', 'Prueba: ' + r.prueba)));
+      return caja.replaceChildren(h('header', h('span.marca.mal'), 'Error', h('span.crece'), r.linea ? h('button.boton', { onclick: () => cm.irALinea(r.linea) }, `Ir a la línea ${r.linea}`) : null),
+        h('div.cuerpo.error', { role: 'alert' }, h('p', r.error), r.prueba && h('p', 'Prueba: ' + r.prueba)));
     }
     const que = r.guardado ? h('span.t-bien', `Guardado en ${r.base}`) : r.soloLectura ? h('span', 'Solo lectura') : r.soloConsulto ? null
       : h('span.t-aviso', { title: 'Marca «Guardar en la base» para conservar los cambios' }, `Se deshizo: ${r.base} no cambió`);
     caja.replaceChildren(
-      h('header', h('span.punto.bien'), r.resultados.length ? plural(r.resultados.reduce((n, t) => n + t.total, 0), 'fila', 'filas') : 'Listo', h('span.tenue', `${r.ms} ms`), h('span.crece'), que),
+      h('header', h('span.marca.bien'), r.resultados.length ? plural(r.resultados.reduce((n, t) => n + t.total, 0), 'fila', 'filas') : 'Listo', h('span.tenue', `${r.ms} ms`), h('span.crece'), que),
       h('div.cuerpo', r.resultados.map(t => [
         h('table.datos', h('thead', h('tr', h('th'), t.columnas.map(c => h('th', c)))),
           h('tbody', t.filas.map((f, i) => h('tr', h('td.n', String(i + 1)), f.map(x => x === null ? h('td.nulo', 'NULL') : h('td', { title: x.length > 50 ? x : null }, x)))))),
@@ -622,18 +882,13 @@ const Editor = (() => {
     const m = d.ruta && estados.get(base)?.migraciones?.find(x => x.aplicada_en && x.archivo && d.ruta.startsWith(x.archivo.replace(/\.up\.sql$/, '.')));
     $('.barra-caja', raiz).replaceChildren(h('div.barra',
       consulta ? h('button.boton', { onclick: () => consulta.abort() }, 'Cancelar')
-        : h('button.boton.principal.ejecutar', { title: 'Ctrl+Enter', onclick: () => ejecutar() }, 'Ejecutar'),
-      h('span.medio.corta', 'en ', h('b', { style: 'color:var(--fuerte)' }, e.nombre)),
-      e.produccion && h('span.etiqueta.prod', 'producción'),
-      e.personal ? h('label.marca', { title: 'Sin marcar, lo que cambies se deshace al terminar' },
+        : h('button.boton.de-color.ejecutar', { title: 'Ctrl+Enter', onclick: () => ejecutar() }, rotulo(!!cm && cm.aEjecutar().texto !== cm.texto())),
+      e.personal ? h('label.casilla', { title: 'Sin marcar, lo que cambies se deshace al terminar' },
         h('input', { type: 'checkbox', checked: guardarEnBase, onchange: (ev) => { guardarEnBase = ev.target.checked; } }), 'Guardar en la base')
-        : h('span.tenue', 'solo lectura'),
+        : h('span', 'solo lectura'),
       h('span.crece'),
       d.ruta && h('button.boton', { disabled: !sucio(d), title: 'Ctrl+S', onclick: () => guardar().catch(fallo) }, 'Guardar archivo')),
     m ? h('div.nota', `Esta migración ya está aplicada en ${e.nombre}. Si la cambias, deja de cuadrar: mejor crea otra.`) : '');
-    const hay = !!cm && cm.aEjecutar().texto !== cm.texto();
-    const b = $('.ejecutar', raiz);
-    if (b && hay) b.textContent = 'Ejecutar selección';
   }
 
   function pintarArbol() {
@@ -645,7 +900,7 @@ const Editor = (() => {
         const as = P.archivos.filter(a => a.grupo === id);
         return [h('h3', titulo, h('button.mas', { title: 'Nuevo', 'aria-label': `Nuevo en ${titulo}`, onclick: () => nuevo(accionNueva, pregunta, ejemplo) }, '+')),
           as.map(a => h('button.hoja-arbol', { title: a.ruta, 'aria-current': a.ruta === activo ? 'true' : null, onclick: () => abrir(a.ruta) }, h('span.corta', id === 'migraciones' ? nombreArchivo(a.ruta) : a.ruta.split('/').slice(1).join('/')))),
-          as.length ? null : h('p.tenue', { style: 'padding:2px 8px;font-size:12.5px' }, 'Vacío')];
+          as.length ? null : h('p.vacio', 'Vacío')];
       };
       caja.replaceChildren(...[grupo('migraciones', 'Migraciones', 'nueva-migracion', '¿Qué hace la migración?', 'crear tabla facturas'),
         grupo('repetibles', 'Vistas y funciones', 'nuevo-repetible', 'Nombre (con carpeta si quieres)', 'vistas/ventas por mes'),
@@ -653,7 +908,7 @@ const Editor = (() => {
       return;
     }
     const s = esquemas.get(base);
-    if (!s?.objetos) return caja.replaceChildren(h('p.tenue', { style: 'padding:8px' }, s?.error || 'Leyendo tablas…'));
+    if (!s?.objetos) return caja.replaceChildren(h('p.vacio', s?.error || 'Leyendo tablas…'));
     const lista = h('div');
     const listar = () => {
       const q = filtro.toLowerCase();
@@ -666,14 +921,14 @@ const Editor = (() => {
           return [h('button.hoja-arbol', {
             'aria-expanded': String(ab), title: o.nombre,
             onclick: () => { ab ? abiertas.delete(k) : abiertas.add(k); listar(); },
-          }, h('span.tenue', ab ? '▾' : '▸'), h('span.corta', o.nombre)),
+          }, h('span.signo', ab ? '−' : '+'), h('span.corta', o.nombre)),
           ab ? h('div.columnas',
-            o.tipo === 'tabla' || o.tipo.startsWith('vista') ? h('button.hoja-arbol', { style: 'color:var(--fuerte)', onclick: () => verDatos(o.nombre) }, 'Ver datos') : null,
-            h('button.hoja-arbol', { style: 'color:var(--fuerte)', onclick: () => verDDL(o) }, 'Ver su SQL'),
-            (o.columnas || []).map(c => h('button.hoja-arbol', { title: `${c.nombre} ${c.tipo} (clic para escribirla)`, onclick: () => cm.insertar(c.nombre) }, h('span.corta', c.nombre), h('span.tenue.corta', c.pk ? 'llave' : tipoCorto(c.tipo))))) : null];
+            o.tipo === 'tabla' || o.tipo.startsWith('vista') ? h('button.hoja-arbol', { clase: 'hacer', onclick: () => verDatos(o.nombre) }, 'Ver datos') : null,
+            h('button.hoja-arbol', { clase: 'hacer', onclick: () => verDDL(o) }, 'Ver su SQL'),
+            (o.columnas || []).map(c => h('button.hoja-arbol', { title: `${c.nombre} ${c.tipo} (clic para escribirla)`, onclick: () => cm.insertar(c.nombre) }, h('span.corta', c.nombre), h('span.corta', c.pk ? 'llave' : tipoCorto(c.tipo))))) : null];
         })] : [];
       }).filter(Boolean));
-      if (!lista.children.length) lista.append(h('p.tenue', { style: 'padding:8px' }, q ? 'Nada con ese nombre.' : 'Esta base está vacía.'));
+      if (!lista.children.length) lista.append(h('p.vacio', q ? 'Nada con ese nombre.' : 'Esta base está vacía.'));
     };
     caja.replaceChildren(h('input', { type: 'text', placeholder: 'Buscar tabla o columna', 'aria-label': 'Buscar tabla o columna', value: filtro, oninput: (ev) => { filtro = ev.target.value; listar(); } }), lista);
     listar();
@@ -695,7 +950,7 @@ const Editor = (() => {
     ejecutar({ texto: lineas.at(-1), linea: lineas.length });
   }
   function verDDL(o) {
-    const caja = h('div', { style: 'max-height:55vh;overflow:auto;border:1px solid var(--borde);border-radius:8px' });
+    const caja = h('div.codigo.marco-codigo');
     mostrarSQL(caja, entorno().motor, o.ddl);
     const d = dialogo({ titulo: o.nombre, aceptar: 'Copiar', cuerpo: caja, async alAceptar() { await navigator.clipboard.writeText(o.ddl); avisar('Copiado'); } });
     d.style.width = 'min(860px, 92vw)';
@@ -733,7 +988,7 @@ const Editor = (() => {
     pintarArbol();
   }
 
-  return { pintar, abrir, reiniciar, recargar, alCambiarBase, guardarVista, haySinGuardar: () => docs.some(sucio) };
+  return { pintar, abrir, reiniciar, recargar, alCambiarBase, verDatos, verDDL, haySinGuardar: () => docs.some(sucio) };
 })();
 
 window.addEventListener('beforeunload', (ev) => { if (Editor.haySinGuardar() || corriendo) ev.preventDefault(); });
@@ -752,11 +1007,14 @@ async function bienvenida() {
   sessionStorage.removeItem('proyecto');
   document.title = 'Marga';
   const entrar = async (ruta) => abrirProyecto((await pedir('POST', 'abrir', { datos: { ruta } })).proyecto);
+  const mosaicos = h('div.mosaicos', { 'aria-hidden': 'true' });
   $('#app').replaceChildren(h('div.bienvenida',
-    h('div', h('h1', 'Marga'), h('p.medio', 'Control de versiones para tu base de datos.')),
-    h('div.fila', h('button.boton.principal', { onclick: () => elegirCarpeta(entrar) }, 'Abrir un proyecto'), h('button.boton', { onclick: () => crearProyecto() }, 'Crear uno nuevo')),
-    recientes.length ? h('section.tarjeta', h('header', h('h2', 'Recientes')), h('ul.recientes', recientes.map(r =>
-      h('li', h('button', { onclick: () => entrar(r.ruta).catch(fallo) }, h('b', r.nombre), h('span.tenue', ` · ${MOTORES[r.motor] || r.motor}`), h('div.tenue.corta', r.ruta)))))) : null));
+    h('div.portada', h('h1', 'Marga'), h('p', 'Control de versiones para tu base de datos.'),
+      h('div.fila', h('button.boton.principal', { onclick: () => elegirCarpeta(entrar) }, 'Abrir un proyecto'), h('button.boton', { onclick: () => crearProyecto() }, 'Crear uno nuevo')),
+      recientes.length ? h('section.recientes', h('h2', 'Recientes'), h('ul.renglones', recientes.map(r =>
+        h('li', h('button', { title: r.ruta, onclick: () => entrar(r.ruta).catch(fallo) }, h('b', r.nombre), h('span.tenue.corta.crece', r.ruta), h('span.tenue', MOTORES[r.motor] || r.motor)))))) : null, botonTema()),
+    mosaicos));
+  pintarPortada(mosaicos, h);
 }
 
 /** Explorador de carpetas: el navegador no deja saber la ruta de una carpeta elegida. */
@@ -768,7 +1026,7 @@ function explorador(alCambiar) {
     try { actual = await pedir('GET', 'carpetas', { ruta: r }); } catch (e) { return fallo(e); }
     ruta.value = actual.ruta;
     lista.replaceChildren(...[actual.padre ? h('button', { type: 'button', onclick: () => ver(actual.padre) }, '↑ Subir') : null,
-      ...actual.carpetas.map(c => h('button', { type: 'button', onclick: () => ver(c.ruta) }, h('span.corta.crece', c.nombre), c.proyecto && h('span.etiqueta', 'proyecto')))].filter(Boolean));
+      ...actual.carpetas.map(c => h('button', { type: 'button', onclick: () => ver(c.ruta) }, h('span.corta.crece', c.nombre), c.proyecto && h('i', 'proyecto')))].filter(Boolean));
     lista.scrollTop = 0;
     alCambiar?.(actual);
   }
@@ -778,7 +1036,7 @@ function explorador(alCambiar) {
 
 function elegirCarpeta(entrar) {
   const x = explorador();
-  dialogo({ titulo: 'Abrir un proyecto', aceptar: 'Abrir esta carpeta', cuerpo: [h('p.medio', 'Elige la carpeta donde está tu proyecto de Marga.'), ...x.cuerpo], alAceptar: () => entrar(x.ruta()) });
+  dialogo({ titulo: 'Abrir un proyecto', aceptar: 'Abrir esta carpeta', cuerpo: [h('p', 'Elige la carpeta donde está tu proyecto de Marga.'), ...x.cuerpo], alAceptar: () => entrar(x.ruta()) });
 }
 
 function crearProyecto() {
@@ -787,7 +1045,7 @@ function crearProyecto() {
   const x = explorador();
   dialogo({
     titulo: 'Crear un proyecto', aceptar: 'Crear aquí',
-    cuerpo: [h('p.medio', 'Elige la carpeta de tu aplicación. Marga agrega ahí las carpetas .marga y migrations.'), ...x.cuerpo, h('label.campo', 'Nombre', nombre), h('label.campo', 'Motor', motor)],
+    cuerpo: [h('p', 'Elige la carpeta de tu aplicación. Marga agrega ahí las carpetas .marga y migrations.'), ...x.cuerpo, h('label.campo', 'Nombre', nombre), h('label.campo', 'Motor', motor)],
     alAceptar: async () => abrirProyecto((await pedir('POST', 'crear', { datos: { ruta: x.ruta(), nombre: nombre.value, motor: motor.value } })).proyecto),
   });
 }
@@ -802,5 +1060,5 @@ try {
     await pedir('POST', 'abrir', { datos: { ruta: ultimo } }).then(r => abrirProyecto(r.proyecto)).catch(async (e) => { await bienvenida(); fallo(e); });
   } else await bienvenida();
 } catch (e) {
-  $('#app').replaceChildren(h('div.bienvenida', h('h1', 'Marga'), h('p', e.message)));
+  $('#app').replaceChildren(h('div.hoja', h('h1', 'Marga'), h('p', e.message)));
 }
