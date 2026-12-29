@@ -361,10 +361,17 @@ type execer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-// asegurarTablas crea, si faltan, las tablas con las que Marga lleva su registro.
+// asegurarTablas crea, si faltan, las tablas con las que Marga lleva su registro. Si otro proceso las
+// está creando a la vez (la app y la terminal), "IF NOT EXISTS" puede fallar: se vuelve a intentar y
+// para entonces ya existen. No se debe llamar dentro de una transacción.
 func (m *Migrador) asegurarTablas(ctx context.Context, q execer) error {
 	for _, ddl := range m.mot.Internas() {
-		if _, err := q.ExecContext(ctx, ddl); err != nil {
+		_, err := q.ExecContext(ctx, ddl)
+		for i := 0; err != nil && i < 3 && ctx.Err() == nil; i++ {
+			time.Sleep(50 * time.Millisecond)
+			_, err = q.ExecContext(ctx, ddl)
+		}
+		if err != nil {
 			return fmt.Errorf("no se pudieron crear las tablas de Marga (%s): %w", nombreInterna(ddl), err)
 		}
 	}
